@@ -7,7 +7,13 @@ import { automaticDisconnection, iconReflectList, IPv6test } from '@/store/setti
 import type { Proxy } from '@/types'
 import { last } from 'lodash'
 import { initSmartWeights } from './smart'
-import { IPv6Map, proxyGroupList, proxyMap, proxyProviederList } from './state'
+import {
+  IPv6Map,
+  proxyGroupList,
+  proxyMap,
+  proxyProviederList,
+  reapplyLocalLatencies,
+} from './state'
 
 const getIPv6FromExtra = (proxy: Proxy) => {
   const ipv6History = proxy.extra?.[IPV6_TEST_URL]?.history
@@ -42,6 +48,7 @@ export const fetchProxies = async () => {
     ...allProviderProxies,
     ...proxies,
   }
+  reapplyLocalLatencies()
   proxyGroupList.value = Object.values(proxies)
     .filter((proxy) => proxy.all?.length && proxy.name !== GLOBAL)
     .sort((prev, next) => {

@@ -40,6 +40,7 @@ import type {
   DaeNode,
   DaeProbeRequest,
   DaeProbeResult,
+  DaeProbeResultItem,
   DaeProvider,
   DaeRuntime,
   DNSQuery,
@@ -102,10 +103,15 @@ const nameById = new Map<string, string>()
 const assignNames = (entities: { id: string; name: string }[]) => {
   const counts = new Map<string, number>()
   const taken = new Set<string>()
+  const named = new Set<string>()
 
   nameById.clear()
 
   for (const entity of entities) {
+    if (named.has(entity.id)) continue
+
+    named.add(entity.id)
+
     const base = entity.name || entity.id
     let seen = counts.get(base) ?? 0
     let name = base
@@ -121,9 +127,14 @@ const assignNames = (entities: { id: string; name: string }[]) => {
 const displayName = (id: string) => nameById.get(id) ?? id
 
 const pickHealth = (health: DaeHealthObservation[]) => {
-  const tcp = health.find((item) => item.transport === 'tcp')
+  const tcp = health.filter((item) => item.transport === 'tcp')
 
-  return tcp ?? health[0]
+  return (
+    tcp.find((item) => item.state === 'healthy' && item.ip_version === 'ipv4') ??
+    tcp.find((item) => item.state === 'healthy') ??
+    tcp[0] ??
+    health[0]
+  )
 }
 
 const toHistory = (health: DaeHealthObservation[]): History => {
@@ -139,7 +150,7 @@ const toHistory = (health: DaeHealthObservation[]): History => {
   ]
 }
 
-const nodeToProxy = (node: DaeNode): Proxy => ({
+const nodeToProxy = (node: DaeNode, providerName = ''): Proxy => ({
   id: node.id,
   name: displayName(node.id),
   type: node.protocol || 'Unknown',
@@ -147,6 +158,7 @@ const nodeToProxy = (node: DaeNode): Proxy => ({
   extra: {},
   now: '',
   icon: '',
+  'provider-name': providerName || undefined,
 })
 
 const groupToProxy = (group: DaeGroup): Proxy => {
@@ -175,7 +187,9 @@ const PROVIDER_VEHICLE: Record<string, ProxyProvider['vehicleType']> = {
 const providerToProxyProvider = (provider: DaeProvider, nodes: DaeNode[]): ProxyProvider => ({
   id: provider.id,
   name: provider.name,
-  proxies: nodes.filter((node) => node.provider_id === provider.id).map(nodeToProxy),
+  proxies: nodes
+    .filter((node) => node.provider_id === provider.id)
+    .map((node) => nodeToProxy(node, provider.name)),
   testUrl: '',
   updatedAt: provider.updated_at || '',
   vehicleType: PROVIDER_VEHICLE[provider.kind] ?? 'File',
@@ -237,19 +251,51 @@ const fetchProxies = async (): Promise<ProxiesPayload> => {
 
   const groups = await Promise.all(summaries.map((summary) => fetchDaeGroupAPI(summary.id)))
 
-  assignNames([...groups, ...nodes])
+  const memberEntries = groups.flatMap((group) => group.members)
+
+  assignNames([...groups, ...nodes, ...memberEntries])
 
   daeGroupDetails.value = groups
   daeNodeList.value = nodes
   daeProviderList.value = providers
 
+  const providerNameById = new Map(providers.map((provider) => [provider.id, provider.name]))
   const proxies: Record<string, Proxy> = {}
 
   for (const node of nodes) {
-    proxies[displayName(node.id)] = nodeToProxy(node)
+    proxies[displayName(node.id)] = nodeToProxy(
+      node,
+      providerNameById.get(node.provider_id ?? '') ?? '',
+    )
   }
   for (const group of groups) {
     proxies[displayName(group.id)] = groupToProxy(group)
+  }
+
+  for (const member of memberEntries) {
+    const name = displayName(member.id)
+
+    if (proxies[name]) continue
+
+    const lower = name.toLowerCase()
+    const type =
+      lower === 'direct'
+        ? 'Direct'
+        : lower === 'block' || lower === 'reject'
+          ? 'Reject'
+          : member.kind === 'group'
+            ? 'Selector'
+            : 'Unknown'
+
+    proxies[name] = {
+      id: member.id,
+      name,
+      type,
+      history: [],
+      extra: {},
+      now: '',
+      icon: '',
+    }
   }
 
   return {
@@ -317,10 +363,20 @@ const runProbe = (payload: DaeProbeRequest) =>
     }
   })
 
-const latencyOf = (result: DaeProbeResult, memberId: string) => {
-  const item = result.results.find((entry) => entry.member_id === memberId) ?? result.results[0]
+const pickProbeLatency = (items: DaeProbeResultItem[]) => {
+  const healthy = items.filter((item) => item.state === 'healthy')
+  const chosen =
+    healthy.find((item) => item.ip_version === 'ipv4') ??
+    healthy[0] ??
+    items.find((item) => item.state !== 'unknown')
 
-  return item?.state === 'healthy' ? Math.round(item.latency_ms ?? 0) : 0
+  return chosen?.state === 'healthy' ? Math.round(chosen.latency_ms ?? 0) : 0
+}
+
+const latencyOf = (result: DaeProbeResult, memberId: string) => {
+  const rows = result.results.filter((entry) => entry.member_id === memberId)
+
+  return pickProbeLatency(rows.length ? rows : result.results)
 }
 
 const ipVersionFor = (url?: string): DaeProbeRequest['ip_version'] =>
@@ -358,14 +414,26 @@ const testGroup = async (name: string, url?: string) => {
     warmth: 'cold',
   })
 
-  const latencies: Record<string, number> = {}
+  const rowsByMember = new Map<string, DaeProbeResultItem[]>()
 
   for (const item of result.results) {
-    const memberName = nameById.get(item.member_id)
+    const rows = rowsByMember.get(item.member_id)
+
+    if (rows) {
+      rows.push(item)
+    } else {
+      rowsByMember.set(item.member_id, [item])
+    }
+  }
+
+  const latencies: Record<string, number> = {}
+
+  for (const [memberId, rows] of rowsByMember) {
+    const memberName = nameById.get(memberId)
 
     if (!memberName) continue
 
-    latencies[memberName] = item.state === 'healthy' ? Math.round(item.latency_ms ?? 0) : 0
+    latencies[memberName] = pickProbeLatency(rows)
   }
 
   return latencies

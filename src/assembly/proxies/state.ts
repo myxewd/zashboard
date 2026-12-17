@@ -42,21 +42,34 @@ const DEFAULT_TEST_URL_BUCKET = ''
 
 const latencyMapCache = new Map<string, ComputedRef<LatencyMap>>()
 
-const readHistory = (proxyName: string, testUrl: string) => {
-  const proxyNode = proxyMap.value[proxyName]
-
+const historyForBucket = (proxyName: string, testUrl: string, create = false) => {
   if (testUrl !== DEFAULT_TEST_URL_BUCKET) {
+    const proxyNode = proxyMap.value[proxyName]
+
     if (!proxyNode) {
-      return undefined
+      return create ? [] : undefined
     }
 
     if (proxyNode.extra) {
+      if (!proxyNode.extra[testUrl]) {
+        if (!create) {
+          return undefined
+        }
+
+        proxyNode.extra[testUrl] = {
+          history: [],
+          alive: true,
+        }
+      }
+
       return proxyNode.extra[testUrl]?.history
     }
   }
 
   return proxyMap.value[getNowProxyNodeName(proxyName)]?.history
 }
+
+const readHistory = (proxyName: string, testUrl: string) => historyForBucket(proxyName, testUrl)
 
 const latencyScope = effectScope(true)
 
@@ -96,34 +109,67 @@ export const getLatencyByName = (proxyName: string, groupName?: string) => {
   return getLatencyMap(getTestUrlBucket(groupName)).value.get(proxyName) ?? NOT_CONNECTED
 }
 
-export const getHistoryByName = (proxyName: string, groupName?: string) => {
-  if (groupName && independentLatencyTest.value && can('independentLatency')) {
-    const proxyNode = proxyMap.value[proxyName]
-    const url = getTestUrl(groupName)
+export const getHistoryByName = (proxyName: string, groupName?: string) =>
+  historyForBucket(proxyName, getTestUrlBucket(groupName), true) ?? []
 
-    if (!proxyNode) {
-      return []
+type LocalLatencySample = {
+  proxyName: string
+  testUrl: string
+  delay: number
+  time: string
+}
+
+const localLatencySamples = new Map<string, LocalLatencySample>()
+
+const localLatencyKey = (proxyName: string, testUrl: string) => `${testUrl}\u0000${proxyName}`
+
+const applyLatencySample = (
+  history: Proxy['history'] | undefined,
+  sample: LocalLatencySample,
+  force = false,
+) => {
+  if (!history) return
+
+  const latest = history.at(-1)
+
+  if (latest?.delay === sample.delay) return
+
+  if (!force && latest) {
+    const latestTime = Date.parse(latest.time)
+    const sampleTime = Date.parse(sample.time)
+
+    if (Number.isFinite(latestTime) && Number.isFinite(sampleTime) && latestTime > sampleTime) {
+      return
     }
-
-    if (!proxyNode?.extra) {
-      const nowNode = proxyMap.value[getNowProxyNodeName(proxyName)]
-
-      return nowNode?.history
-    }
-
-    if (!proxyNode.extra?.[url]) {
-      proxyNode.extra[url] = {
-        history: [],
-        alive: true,
-      }
-    }
-
-    return proxyNode?.extra?.[url]?.history
   }
 
-  const nowNode = proxyMap.value[getNowProxyNodeName(proxyName)]
+  history.push({
+    time: sample.time,
+    delay: sample.delay,
+  })
+}
 
-  return nowNode?.history
+export const recordLatency = (proxyName: string, delay: number, groupName?: string) => {
+  const testUrl = getTestUrlBucket(groupName)
+  const sample: LocalLatencySample = {
+    proxyName,
+    testUrl,
+    delay,
+    time: new Date().toISOString(),
+  }
+
+  localLatencySamples.set(localLatencyKey(proxyName, testUrl), sample)
+  applyLatencySample(historyForBucket(proxyName, testUrl, true), sample, true)
+}
+
+export const reapplyLocalLatencies = () => {
+  for (const sample of localLatencySamples.values()) {
+    applyLatencySample(historyForBucket(sample.proxyName, sample.testUrl, true), sample)
+  }
+}
+
+export const clearLocalLatencies = () => {
+  localLatencySamples.clear()
 }
 
 export const getIPv6ByName = (proxyName: string) => {
@@ -187,8 +233,8 @@ export const isLatencyTestable = (name: string) => {
 export const getProviderNameByProxy = (proxyName: string) => {
   const hinted = proxyMap.value[proxyName]?.['provider-name']
 
-  if (hinted) {
-    return proxyProviederList.value.some((provider) => provider.name === hinted) ? hinted : ''
+  if (hinted && proxyProviederList.value.some((provider) => provider.name === hinted)) {
+    return hinted
   }
 
   return (

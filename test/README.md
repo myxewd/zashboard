@@ -98,6 +98,19 @@ pnpm test:setup
 
 每个场景通过后打印一行 `✓`；断言失败时以非零退出码结束。
 
+## 延迟测速回归：`pnpm test:latency` 与 `pnpm test:latency:dae`
+
+构建后运行（Windows 上找不到 Chrome 时设 `CHROME_BIN`），失败时退出码非 0：
+
+```bash
+pnpm build
+pnpm test:latency
+pnpm test:latency:dae
+```
+
+- `test:latency` 用假 Clash 后端覆盖组测速 / 单节点测速：`/group/{name}/delay` 返回「节点名 → 延迟」映射但 `/proxies` 不写 history 时，前端仍要显示延迟；部分成功、空映射、全失败、`{message}` 响应、嵌套分组、独立延迟测试、同名节点含 emoji / `|`，以及测速结果在下一次刷新后的保留与「更新的后端 history 覆盖本地结果」都在断言范围内。
+- `test:latency:dae` 用假 dae 原生后端覆盖 `ip_version=any` 同时返回 IPv4 健康 + IPv6 不可用行时，组测速不能被最后一行覆盖成超时；同时验证单节点测速和含 emoji / `|` 的节点名。
+
 ## 单独用假后端
 
 想用真浏览器手动点，可以只把假后端跑起来:
@@ -119,6 +132,8 @@ node test/mock-server.mjs --groups 150 --nodes 60 --conns 300 --port 9999
 test/
   bench.mjs          基准
   verify.mjs         行为冒烟
+  group-latency-repro.mjs  Clash 测速回归
+  dae-group-latency-repro.mjs  dae 测速回归
   collapse.mjs       折叠动画时序回归
   setup.mjs          设置页登录与自动连接回归
   mock-server.mjs    假的 mihomo 后端(也可单独跑)

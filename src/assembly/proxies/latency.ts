@@ -9,7 +9,6 @@ import { independentLatencyTest, IPv6test, speedtestMode, speedtestTimeout } fro
 import pLimit from 'p-limit'
 import { fetchProxies } from './actions'
 import {
-  getHistoryByName,
   getLatencyByName,
   getNowProxyNodeName,
   getProviderNameByProxy,
@@ -18,6 +17,7 @@ import {
   isLatencyTestable,
   proxyGroupList,
   proxyMap,
+  recordLatency,
   speedtestUrlWithDefault,
 } from './state'
 
@@ -53,15 +53,67 @@ const getNameForNotification = (name: string, url: string) => {
   return name
 }
 
+const normalizeDelay = (delay: unknown) => {
+  if (typeof delay !== 'number' || !Number.isFinite(delay)) return undefined
+
+  return Math.max(NOT_CONNECTED, Math.round(delay))
+}
+
+const applyLatencies = (latencies: Record<string, number>, groupName?: string) => {
+  if (!latencies || typeof latencies !== 'object' || Array.isArray(latencies)) return
+
+  for (const [name, delay] of Object.entries(latencies)) {
+    if (!proxyMap.value[name]) continue
+
+    const value = normalizeDelay(delay)
+
+    if (value === undefined) continue
+
+    recordLatency(name, value, groupName)
+  }
+}
+
+const applyGroupLatencies = (
+  proxyGroupName: string,
+  members: string[],
+  latencies: Record<string, number>,
+) => {
+  if (!latencies || typeof latencies !== 'object' || Array.isArray(latencies)) return
+
+  const entries = Object.entries(latencies)
+  const returned = new Set(entries.map(([name]) => name))
+  const memberSet = new Set(members)
+  const isMemberMap = entries.length
+    ? entries.some(([name]) => memberSet.has(name))
+    : !('delay' in latencies)
+
+  applyLatencies(latencies, proxyGroupName)
+
+  if (!isMemberMap) return
+
+  for (const name of members) {
+    if (returned.has(name)) continue
+
+    const proxyNode = proxyMap.value[name]
+
+    if (!proxyNode || proxyNode.all?.length) continue
+
+    recordLatency(name, NOT_CONNECTED, proxyGroupName)
+  }
+}
+
 export const proxyLatencyTest = async (
   proxyName: string,
   url = speedtestUrlWithDefault.value,
   timeout = speedtestTimeout.value,
+  groupName?: string,
 ) => {
   if (!can('latencyTest')) return
 
+  let delay: number | undefined
+
   try {
-    await latencyTestForSingle(proxyName, url, timeout)
+    delay = normalizeDelay(await latencyTestForSingle(proxyName, url, timeout))
   } catch {
     showNotification({
       content: 'testFailedTip',
@@ -71,17 +123,12 @@ export const proxyLatencyTest = async (
       type: 'alert-error',
     })
   } finally {
-    await fetchProxies()
+    await fetchProxies().catch(() => {})
   }
-}
 
-const setHistory = (proxyName: string, delay: number, groupName?: string) => {
-  const history = getHistoryByName(proxyName, groupName)
-
-  history.push({
-    time: new Date().toISOString(),
-    delay,
-  })
+  if (delay !== undefined) {
+    applyLatencies({ [proxyName]: delay }, groupName)
+  }
 }
 
 const TIP_KEY = 'testLatencyOneByOneWithTip'
@@ -95,22 +142,23 @@ const testLatencyOneByOneWithTip = async (
 ) => {
   const total = nodes.length
   let testDone = 0
-  let testFailed = 0
+  const measured: Record<string, number> = {}
 
   await Promise.allSettled(
     nodes.map((name) =>
       limiter(async () => {
         try {
-          const delay = await latencyTestForSingle(
-            name,
-            url,
-            Math.min(2000, speedtestTimeout.value),
+          const delay = normalizeDelay(
+            await latencyTestForSingle(name, url, Math.min(2000, speedtestTimeout.value)),
           )
 
-          setHistory(name, delay, groupName)
+          if (delay !== undefined) {
+            measured[name] = delay
+            recordLatency(name, delay, groupName)
+          }
         } catch {
-          testFailed++
-          setHistory(name, NOT_CONNECTED, groupName)
+          measured[name] = NOT_CONNECTED
+          recordLatency(name, NOT_CONNECTED, groupName)
         } finally {
           testDone++
           showNotification({
@@ -130,6 +178,11 @@ const testLatencyOneByOneWithTip = async (
   )
 
   await fetchProxies().catch(() => {})
+  applyLatencies(measured, groupName)
+
+  const testFailed = nodes.filter(
+    (name) => getLatencyByName(name, groupName) === NOT_CONNECTED,
+  ).length
 
   showNotification({
     content: 'testFinishedResultTip',
@@ -186,14 +239,18 @@ export const proxyGroupLatencyTest = async (proxyGroupName: string) => {
       })
     }
   }
+  let groupLatencies: Record<string, number> | undefined
+
   try {
-    await driver().proxies.testGroup(proxyGroupName, url, timeout)
+    groupLatencies = await driver().proxies.testGroup(proxyGroupName, url, timeout)
   } catch (e) {
     notifyRequestError(e)
     return
   } finally {
-    await fetchProxies()
+    await fetchProxies().catch(() => {})
   }
+
+  applyGroupLatencies(proxyGroupName, all, groupLatencies ?? {})
 
   const total = all.length
   const testFailed = all.filter(

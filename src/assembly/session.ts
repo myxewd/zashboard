@@ -7,7 +7,7 @@ import { fetchDaeRuntime } from './dae'
 import { driver } from './driver'
 import { initLogs, stopLogs } from './logs'
 import { initSatistic, stopSatistic } from './overview'
-import { fetchProxies } from './proxies'
+import { clearLocalLatencies, fetchProxies } from './proxies'
 import { fetchRules } from './rules'
 import { probeActiveBackend } from './version'
 
@@ -49,6 +49,7 @@ export const startBackendSession = async () => {
   stopLogs()
   stopSatistic()
   stopEvents()
+  clearLocalLatencies()
   driver().reset?.()
 
   if (!activeBackend.value) {

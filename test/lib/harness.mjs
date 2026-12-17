@@ -69,7 +69,7 @@ export const startHarness = async ({
         ]),
       )})
       localStorage.setItem('setup/active-uuid', 'perf')
-      ${Object.entries(settings)
+      ${Object.entries({ 'config/language': 'en-US', ...settings })
         .map(
           ([key, value]) =>
             `localStorage.setItem(${JSON.stringify(key)}, ${JSON.stringify(value)})`,
