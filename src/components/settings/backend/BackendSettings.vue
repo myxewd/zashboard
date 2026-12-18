@@ -183,6 +183,7 @@
 
 <script setup lang="ts">
 import { can } from '@/assembly/backend'
+import { configWritable, mihomoWritable } from '@/assembly/runtime/state'
 import { daeCapabilities } from '@/assembly/capabilities'
 import { configs, updateConfigs } from '@/assembly/config'
 import { coreBrand, isCoreUpdateAvailable } from '@/assembly/version'
@@ -247,6 +248,7 @@ const showDnsDiagnostics = computed(
 const hasVisibleNetworkSettings = computed(
   () =>
     can('configPatch') &&
+    mihomoWritable.value &&
     !!configs.value &&
     (isVisiblePorts.value ||
       (!!configs.value.tun && canShowTunMode.value) ||
@@ -256,6 +258,7 @@ const hasVisibleNetworkSettings = computed(
 const hasVisibleUpgradeSettings = computed(
   () =>
     can('configPatch') &&
+    configWritable.value &&
     !!configs.value &&
     !activeBackend.value?.disableUpgradeCore &&
     (isVisibleCheckUpgrade.value || (checkUpgradeCore.value && isVisibleAutoUpgrade.value)),

@@ -1,0 +1,21 @@
+# Local environment / secrets (server/config.yaml is mounted, never committed)
+.venv/
+.venv*/
+.venv312/
+config.yaml
+.env
+.env.*
+pip-install.log
+*.log
+
+# Python caches
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Local image cache
+.image-cache/
+image-cache/

@@ -1,4 +1,5 @@
 import { probeBackend } from '@/assembly/probe'
+import { isRemoteMode } from '@/assembly/runtime/state'
 import { backendProbe } from '@/assembly/version'
 import type { ReachabilityStatus } from '@/composables/use-backend-reachability'
 import { backendList } from '@/store/setup'
@@ -28,6 +29,14 @@ export const useBackendListProbe = (enabled: Ref<boolean>) => {
     const current = ++generation
     controller = new AbortController()
     const signal = controller.signal
+
+    // URL mode: every backend is reached through the same zashd proxy, so per-backend
+    // probing would return the same active result and cause spurious status dots.
+    if (isRemoteMode.value) {
+      results.value = {}
+      return
+    }
+
     const targets = backendList.value
 
     results.value = Object.fromEntries(

@@ -1,3 +1,5 @@
+import { isRemoteMode } from '@/assembly/runtime/state'
+import { getRuntimeStorage } from '@/assembly/runtime/storage'
 import { getSyncedSettings } from '@/assembly/storage'
 import { useStorage } from '@/composables/use-storage'
 import { showConfirmDialog } from '@/helper/confirm-dialog'
@@ -61,8 +63,9 @@ const confirmSettingsOverride = async (
 }
 
 const getOverriddenSettingKeys = (settings: Record<string, unknown>) => {
+  const storage = getRuntimeStorage()
   return Object.keys(settings).filter(
-    (key) => key.startsWith('config/') && localStorage.getItem(key) !== (settings[key] as string),
+    (key) => key.startsWith('config/') && storage.getItem(key) !== (settings[key] as string),
   )
 }
 
@@ -76,6 +79,9 @@ export const syncSettingsFromCore = async ({
   confirm?: boolean
   preserveAutoSyncSetting?: boolean
 } = {}) => {
+  // URL mode uses zashd as the single source of truth; never mix in mihomo core storage.
+  if (isRemoteMode.value) return false
+
   const data = await getSyncedSettings()
 
   if (!data || isEmpty(data)) {
@@ -112,11 +118,12 @@ export const syncSettingsFromCore = async ({
   return true
 }
 const getImportOverriddenKeys = (settings: Record<string, unknown>) => {
+  const storage = getRuntimeStorage()
   return Object.keys(settings).filter((key) => {
     if (key === IMPORT_SETTINGS_URL_KEY && !settings[key]) {
       return false
     }
-    return localStorage.getItem(key) !== (settings[key] as string)
+    return storage.getItem(key) !== (settings[key] as string)
   })
 }
 
@@ -127,6 +134,10 @@ export const importSettingsFromUrl = async ({
   force?: boolean
   confirm?: boolean
 } = {}) => {
+  // URL mode disables URL import/auto-import to avoid a second source of truth and
+  // arbitrary setup/* key injection from a config file.
+  if (isRemoteMode.value) return false
+
   const res = await fetch(importSettingsUrl.value)
   const errorHandler = () => {
     showNotification({
@@ -171,11 +182,14 @@ export const importSettingsFromUrl = async ({
   })
   autoImportSettingsHash.value = newHash
 
+  const storage = getRuntimeStorage()
   for (const key in settings) {
     if (key === IMPORT_SETTINGS_URL_KEY && !settings[key]) {
       continue
     }
-    localStorage.setItem(key, settings[key] as string)
+    // Restrict imported keys to config/* so a settings file can never overwrite setup/*.
+    if (!key.startsWith('config/')) continue
+    storage.setItem(key, settings[key] as string)
   }
   location.reload()
   return true

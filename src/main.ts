@@ -1,31 +1,27 @@
-import '@/helper/dayjs'
-import 'tippy.js/animations/scale.css'
-import 'tippy.js/dist/tippy.css'
-import { createApp } from 'vue'
-import App from './App.vue'
-import { loadFonts } from './assets/load-fonts'
-import './assets/main.css'
-import { applyCustomCSS, applyCustomThemes, applyKsuTheme } from './helper'
-import { i18n } from './i18n'
-import router from './router'
+import { bootRuntime, renderBootFailure } from '@/assembly/runtime/boot'
 
-const isEdge = /Edg\//.test(navigator.userAgent)
+// Boot is intentionally thin: it resolves /manifest.json, the zashd session and the
+// remote configuration before any settings-reading module (helper/store/router/App) is
+// imported. The real application entry lives in ./app.ts.
+const start = async () => {
+  let shouldContinue = false
 
-if (isEdge) {
-  const originalReplaceState = history.replaceState
-  history.replaceState = function (...args) {
-    if (document.visibilityState === 'hidden') return
-    return originalReplaceState.apply(this, args)
+  try {
+    const result = await bootRuntime()
+    shouldContinue = result.continue
+  } catch (error) {
+    renderBootFailure(error)
+    return
+  }
+
+  if (!shouldContinue) return
+
+  try {
+    const { startApp } = await import('./app')
+    startApp()
+  } catch (error) {
+    renderBootFailure(error)
   }
 }
 
-applyCustomThemes()
-applyCustomCSS()
-applyKsuTheme()
-loadFonts()
-
-const app = createApp(App)
-
-app.use(router)
-app.use(i18n)
-app.mount('#app')
+void start()

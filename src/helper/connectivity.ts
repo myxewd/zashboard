@@ -1,10 +1,18 @@
 import { i18n } from '@/i18n'
 
-export type ProbeFailureKind = 'unauthorized' | 'http' | 'timeout' | 'network'
+export type ProbeFailureKind =
+  'unauthorized' | 'forbidden' | 'unavailable' | 'http' | 'timeout' | 'network'
 
 export type ProbeResult =
   | { ok: true; latency: number }
-  | { ok: false; latency: number; kind: ProbeFailureKind; message: string }
+  | {
+      ok: false
+      latency: number
+      kind: ProbeFailureKind
+      message: string
+      status?: number
+      code?: string
+    }
 
 export type ConnectionDiagnosis =
   'offline' | 'corsBlocked' | 'mixedContent' | 'mixedContentOrUnreachable' | 'unreachable'
@@ -72,6 +80,10 @@ export const describeProbeFailure = async (
   switch (failure.kind) {
     case 'unauthorized':
       return t('diagnosisUnauthorized')
+    case 'forbidden':
+      return failure.message || t('diagnosisUnauthorized')
+    case 'unavailable':
+      return failure.message || t('diagnosisBadEndpoint')
     case 'http':
       return `${failure.message} — ${t('diagnosisBadEndpoint')}`
     case 'timeout':

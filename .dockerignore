@@ -1,1 +1,39 @@
-./node_modules
+# Dependencies and build output
+node_modules
+dist
+coverage
+*.tsbuildinfo
+*.log
+
+# VCS / CI / local tooling
+.git
+.github
+.husky
+.editorconfig
+.lintstagedrc.yaml
+.prettierrc.json
+eslint.config.js
+
+# Not needed to build the frontend image
+test
+docs
+readme
+CHANGELOG.md
+README.md
+LICENSE
+
+# zashd is built from ./server with its own Dockerfile/context.
+# mihomo/config.yaml holds the controller secret and must not enter the frontend build.
+server
+mihomo
+docker-compose.yml
+
+# Local env / editor / OS files
+.env
+.env.*
+.idea
+.vscode
+.claude
+.codex
+.DS_Store
+Thumbs.db

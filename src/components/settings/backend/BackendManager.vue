@@ -6,8 +6,13 @@
     box-class="max-w-md"
     @enter="handleEnter"
   >
+    <RemoteBackendManager
+      v-if="isRemoteMode"
+      ref="remoteRef"
+    />
+
     <div
-      v-if="view?.mode === 'list'"
+      v-else-if="view?.mode === 'list'"
       class="flex flex-col gap-3"
     >
       <div
@@ -127,6 +132,7 @@
 <script setup lang="ts">
 import { logoutDae } from '@/api/dae-auth'
 import { probeBackend } from '@/assembly/probe'
+import { isRemoteMode } from '@/assembly/runtime/state'
 import BackendStatusDot from '@/components/common/BackendStatusDot.vue'
 import DialogWrapper from '@/components/common/DialogWrapper.vue'
 import ReachabilityIndicator from '@/components/common/ReachabilityIndicator.vue'
@@ -153,6 +159,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Draggable from 'vuedraggable'
 import BackendForm from './BackendForm.vue'
+import RemoteBackendManager from './RemoteBackendManager.vue'
 
 const { t } = useI18n()
 
@@ -183,6 +190,7 @@ const title = computed(() => {
 
 const isListVisible = computed(() => view.value?.mode === 'list')
 const { stateOf } = useBackendListProbe(isListVisible)
+const remoteRef = ref<InstanceType<typeof RemoteBackendManager> | null>(null)
 
 const emptyForm = (): Omit<Backend, 'uuid'> => ({
   type: 'clash' as BackendType,
@@ -206,6 +214,12 @@ watch(
   () => (view.value?.mode === 'edit' ? `edit:${view.value.uuid}` : (view.value?.mode ?? '')),
   () => {
     const current = view.value
+
+    // URL mode delegates create/edit to RemoteBackendManager (password write-only semantics).
+    if (isRemoteMode.value) {
+      editForm.value = null
+      return
+    }
 
     if (!current || current.mode === 'list') {
       editForm.value = null
@@ -279,6 +293,8 @@ const handleCancel = () => {
 }
 
 const handleSave = async () => {
+  if (isRemoteMode.value) return
+
   const current = view.value
   const form = editForm.value
 
@@ -323,6 +339,10 @@ const handleSave = async () => {
 }
 
 const handleEnter = () => {
+  if (isRemoteMode.value) {
+    remoteRef.value?.handleEnter()
+    return
+  }
   if (view.value?.mode !== 'list' && canSave.value) handleSave()
 }
 </script>

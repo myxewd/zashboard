@@ -1,7 +1,32 @@
 :80 {
-  file_server
+	# zashd API: the external truth prefix is /api (see server/config.yaml public-url).
+	# handle_path strips /api so zashd routes from the root:
+	#   /api/auth/login -> /auth/login, /api/clash/... -> /clash/...
+	# If truth uses another same-origin prefix (e.g. /backend), change these matchers.
+	handle_path /api/* {
+		reverse_proxy zashd:8787 {
+			# Streaming responses (connections/logs; not SSE) must flush immediately.
+			# WebSocket upgrades are proxied automatically.
+			flush_interval -1
+		}
+	}
 
-  root * .
-  
-  try_files {path} /index.html
+	# Keep the bare API base off the SPA fallback; normalize it to the /api/ tree.
+	handle /api {
+		redir * /api/ 308
+	}
+
+	# Static UI + SPA fallback. API paths never reach this block.
+	# /manifest.json is served from the static root (mounted in compose when using
+	# URL mode); it must never be cached, and a missing file falls back to index.html.
+	handle {
+		root * .
+		@manifest path /manifest.json
+		header @manifest Cache-Control "no-store"
+		try_files {path} /index.html
+		file_server
+	}
 }
+
+# Avoid enabling access logs with full URLs in production: /image?url=... can carry
+# signed URLs and /auth/callback?code=... carries an authorization code.

@@ -3,7 +3,7 @@
     class="relative flex size-full overflow-hidden"
     :class="[disableProxiesPageTextSelect ? 'select-none' : '']"
   >
-    <FolderManagerPanel v-if="foldersUiVisible && folderManagerOpen" />
+    <FolderManagerPanel v-if="foldersUiVisible && folderManagerOpen && configWritable" />
     <div
       class="max-md:scrollbar-hidden relative h-full min-w-0 flex-1"
       :class="disableProxiesPageScroll ? 'overflow-y-hidden' : 'overflow-y-scroll'"
@@ -56,6 +56,7 @@ import { disableProxiesPageScroll, renderProxiesPageItems } from '@/helper/proxi
 import { PROXY_TAB_TYPE } from '@/constant'
 import { isMiddleScreen } from '@/helper/utils'
 import { fetchProxies } from '@/assembly/proxies'
+import { configWritable } from '@/assembly/runtime/state'
 import { disableProxiesPageTextSelect, twoColumnProxyGroup } from '@/store/settings'
 import { folderManagerOpen, isProxyFolderModeActive } from '@/store/proxy-folders'
 import { useResizeObserver, useSessionStorage } from '@vueuse/core'

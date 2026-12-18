@@ -1,3 +1,4 @@
+import { isRemoteMode, remoteError, setRemoteError } from '@/assembly/runtime/state'
 import { activeBackend } from '@/store/setup'
 import { watch } from 'vue'
 import { can } from './backend'
@@ -57,7 +58,17 @@ export const startBackendSession = async () => {
     return
   }
 
+  // URL mode does not instantiate the dae driver. The active backend metadata is still
+  // kept so the UI can explain the unsupported state and let writers switch/delete it.
+  if (isRemoteMode.value && activeBackend.value.type === 'dae') {
+    setRemoteError({ kind: 'unsupported', code: 'proxy_backend_unsupported' })
+    return
+  }
+
   await probeActiveBackend().catch(() => {})
+
+  // Do not fire a burst of failing requests when the proxy/token check already failed.
+  if (isRemoteMode.value && remoteError.value) return
 
   fetchConfigs()
   fetchProxies()

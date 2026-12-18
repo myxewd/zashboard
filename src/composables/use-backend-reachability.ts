@@ -1,4 +1,5 @@
 import { probeBackend } from '@/assembly/probe'
+import { isRemoteMode } from '@/assembly/runtime/state'
 import { describeProbeFailure } from '@/helper/connectivity'
 import { getBackendProbeUrl } from '@/helper/utils'
 import type { Backend } from '@/types'
@@ -48,7 +49,7 @@ export const useBackendReachability = (form: Ref<ReachabilityTarget>) => {
 
   const run = async () => {
     const backend = target.value
-    if (!backend) return
+    if (!backend || isRemoteMode.value) return
 
     const current = ++generation
     controller = new AbortController()
@@ -77,7 +78,7 @@ export const useBackendReachability = (form: Ref<ReachabilityTarget>) => {
   const schedule = (immediate = false) => {
     cancel()
 
-    if (!target.value) {
+    if (!target.value || isRemoteMode.value) {
       generation++
       status.value = 'idle'
       latency.value = 0

@@ -10,6 +10,8 @@ export type Backend = {
   port: string
   secondaryPath: string
   password: string
+  /** Read-only zashd metadata: whether a password/token is stored server-side (URL mode). */
+  hasPassword?: boolean
   username?: string
   uuid: string
   label?: string

@@ -1,0 +1,104 @@
+# zashboard + zashd + PostgreSQL + mihomo.
+#
+# Prerequisites (see docs/deployment.md):
+#   cp server/config.example.yaml server/config.yaml   # edit public-url, OIDC, groups
+#   mkdir -p mihomo && $EDITOR mihomo/config.yaml      # mihomo secret + external-controller
+#   $EDITOR server/.env                                # gitignored secrets; see docs/deployment.md
+#
+# Usage:
+#   docker compose --env-file server/.env up -d --build
+#
+# For URL mode, point MANIFEST_FILE at a JSON file containing {"truth":"https://host/api"}:
+#   MANIFEST_FILE=./manifest.url.json docker compose --env-file server/.env up -d
+name: zashboard-zashd
+
+services:
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: zashboard-web:local
+    ports:
+      # Caddy listens on :80 inside the container. Override WEB_PORT if 80 is taken.
+      - '${WEB_PORT:-80}:80'
+    volumes:
+      # Static truth manifest served at /manifest.json (no-store). The image also
+      # bakes public/manifest.json; mounting here lets URL mode switch truth without
+      # rebuilding: MANIFEST_FILE=./manifest.url.json.
+      - type: bind
+        source: ${MANIFEST_FILE:-./public/manifest.json}
+        target: /srv/manifest.json
+        read_only: true
+        bind:
+          create_host_path: false
+    depends_on:
+      zashd:
+        condition: service_started
+    restart: unless-stopped
+
+  zashd:
+    build:
+      context: ./server
+    image: zashd:local
+    environment:
+      ZASHD_CONFIG: /app/config.yaml
+      # Must match the postgres credentials and use the psycopg3 driver.
+      ZASHD_DATABASE_URL: 'postgresql+psycopg://zashd:${ZASHD_DB_PASSWORD:-zashd}@postgres:5432/zashd'
+      # Required: set in server/.env or the shell; empty makes zashd fail startup.
+      ZASHD_OIDC_CLIENT_SECRET: '${ZASHD_OIDC_CLIENT_SECRET:-}'
+      # Optional; leave empty to derive the OIDC transaction key from the client secret.
+      ZASHD_OIDC_TRANSACTION_SECRET: '${ZASHD_OIDC_TRANSACTION_SECRET:-}'
+      # Entrypoint runs migrations once; set to 0 when running a separate migration job.
+      ZASHD_RUN_MIGRATIONS: '${ZASHD_RUN_MIGRATIONS:-1}'
+      ZASHD_LOG_LEVEL: '${ZASHD_LOG_LEVEL:-info}'
+    volumes:
+      # Runtime config is not baked into the image; mount the edited config read-only.
+      - type: bind
+        source: ./server/config.yaml
+        target: /app/config.yaml
+        read_only: true
+        bind:
+          create_host_path: false
+      # Optional image-proxy disk cache (config.yaml image-proxy.cache-dir).
+      - zashd-image-cache:/var/cache/zashd/images
+    depends_on:
+      postgres:
+        condition: service_healthy
+      mihomo:
+        condition: service_started
+    expose:
+      - '8787'
+    restart: unless-stopped
+
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: zashd
+      POSTGRES_USER: zashd
+      POSTGRES_PASSWORD: '${ZASHD_DB_PASSWORD:-zashd}'
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U zashd -d zashd']
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 5s
+    restart: unless-stopped
+
+  mihomo:
+    image: metacubex/mihomo:latest
+    volumes:
+      # Must define external-controller: 0.0.0.0:9090, a non-empty secret, and proxy
+      # inbounds. Do not publish the controller port to the host.
+      - type: bind
+        source: ./mihomo/config.yaml
+        target: /root/.config/mihomo/config.yaml
+        read_only: true
+        bind:
+          create_host_path: false
+    restart: unless-stopped
+
+volumes:
+  postgres-data:
+  zashd-image-cache:

@@ -1,6 +1,8 @@
 import { activeConnections, connectionAccessor, disconnectById } from '@/assembly/connections'
 import { driver } from '@/assembly/driver'
+import { mihomoWritable, pushRuntimeNotice } from '@/assembly/runtime/state'
 import { GLOBAL, IPV6_TEST_URL, NOT_CONNECTED, PROXY_TYPE } from '@/constant'
+import { resolveImageUrl } from '@/helper/image-url'
 import { notifyRequestError } from '@/helper/request-error'
 import { automaticDisconnection, iconReflectList, IPv6test } from '@/store/settings'
 
@@ -76,7 +78,7 @@ export const fetchProxies = async () => {
     const iconReflect = iconReflectList.value.find((icon) => icon.name === name)
 
     if (iconReflect) {
-      proxyMap.value[name].icon = iconReflect.icon
+      proxyMap.value[name].icon = resolveImageUrl(iconReflect.icon)
     }
     if (IPv6test.value && getIPv6FromExtra(proxy)) {
       IPv6Map.value[name] = true
@@ -93,6 +95,11 @@ export const fetchProxies = async () => {
 }
 
 export const handlerProxySelect = async (proxyGroupName: string, proxyName: string) => {
+  if (!mihomoWritable.value) {
+    pushRuntimeNotice('readOnlyActionDenied', { type: 'alert-warning' })
+    return
+  }
+
   try {
     const proxyGroup = proxyMap.value[proxyGroupName]
 
@@ -116,10 +123,22 @@ export const handlerProxySelect = async (proxyGroupName: string, proxyName: stri
   }
 }
 
-export const updateProxyProvider = (name: string) => driver().proxies.updateProvider(name)
+export const updateProxyProvider = (name: string) => {
+  if (!mihomoWritable.value) {
+    pushRuntimeNotice('readOnlyActionDenied', { type: 'alert-warning' })
+    return Promise.resolve()
+  }
+  return driver().proxies.updateProvider(name)
+}
 
 export const proxyProviderHealthCheck = (name: string) => driver().proxies.healthCheckProvider(name)
 
 export const fetchSmartWeights = () => driver().proxies.fetchSmartWeights()
 
-export const flushSmartGroupWeights = () => driver().proxies.flushSmartWeights()
+export const flushSmartGroupWeights = () => {
+  if (!mihomoWritable.value) {
+    pushRuntimeNotice('readOnlyActionDenied', { type: 'alert-warning' })
+    return Promise.resolve()
+  }
+  return driver().proxies.flushSmartWeights()
+}

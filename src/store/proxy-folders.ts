@@ -40,7 +40,7 @@ const defaultState = (): FolderState => ({
 export const folderState = useStorage<FolderState>(
   'config/proxy-folders',
   defaultState(),
-  localStorage,
+  undefined,
   {
     mergeDefaults: true,
   },

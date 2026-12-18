@@ -28,8 +28,13 @@
           <button
             v-if="proxyProvider.vehicleType !== 'Inline' && can('proxyProviderUpdate')"
             :class="
-              twMerge('btn btn-circle btn-ghost btn-sm z-30', isUpdating ? 'animate-spin' : '')
+              twMerge(
+                'btn btn-circle btn-ghost btn-sm z-30',
+                isUpdating ? 'animate-spin' : '',
+                !mihomoWritable && 'pointer-events-none opacity-30',
+              )
             "
+            :disabled="!mihomoWritable"
             @click.stop="updateProviderClickHandler"
           >
             <ArrowPathIcon class="h-3.5 w-3.5 opacity-60" />
@@ -69,6 +74,7 @@
 
 <script setup lang="ts">
 import { can } from '@/assembly/backend'
+import { mihomoWritable } from '@/assembly/runtime/state'
 import { proxyProviderHealthCheck, updateProxyProvider } from '@/assembly/proxies'
 import { useBounceOnVisible } from '@/composables/use-bounce-on-visible'
 import { useRenderProxyList } from '@/composables/use-render-proxy-list'

@@ -54,8 +54,10 @@
             <button
               v-for="backend in backendList"
               :key="backend.uuid"
-              class="flex items-center gap-2 rounded-md px-2 py-1.5 text-left transition-colors"
+              class="flex items-center gap-2 rounded-md px-2 py-1.5 text-left transition-colors disabled:cursor-default disabled:opacity-60"
               :class="backend.uuid === activeUuid ? 'bg-primary/10' : 'hover:bg-base-200'"
+              :disabled="!canSwitch(backend)"
+              :data-testid="`backend-switch-item-${backend.uuid}`"
               @click="switchTo(backend.uuid)"
             >
               <BackendStatusDot
@@ -64,6 +66,12 @@
               />
               <span class="min-w-0 flex-1 truncate text-sm">
                 {{ getLabelFromBackend(backend) }}
+              </span>
+              <span
+                v-if="backend.type === 'dae'"
+                class="badge badge-warning badge-xs flex-none"
+              >
+                {{ $t('remoteBackendDaeUnsupportedTag') }}
               </span>
               <span
                 v-if="stateOf(backend.uuid).status === 'online'"
@@ -80,6 +88,17 @@
           ></div>
 
           <button
+            v-if="!isRemoteMode"
+            type="button"
+            class="hover:bg-base-200 flex flex-none items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm transition-colors"
+            data-testid="backend-sync-config"
+            @click="openSyncConfig"
+          >
+            <ArrowsRightLeftIcon class="h-4 w-4 flex-none opacity-60" />
+            <span class="min-w-0 flex-1 truncate">{{ $t('syncConfig') }}</span>
+          </button>
+
+          <button
             v-if="menuActions.length"
             ref="actionsTriggerRef"
             class="flex flex-none items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm transition-colors"
@@ -94,7 +113,10 @@
           </button>
 
           <button
+            v-if="!isRemoteMode || configWritable"
+            type="button"
             class="hover:bg-base-200 flex flex-none items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm transition-colors"
+            data-testid="backend-manage"
             @click="manage"
             @mouseenter="closeActions"
           >
@@ -149,12 +171,29 @@ import {
   setActiveBackend,
 } from '@/store/setup'
 import {
+  apiBase,
+  clearRemoteError,
+  configWritable,
+  isRemoteMode,
+  remoteRevision,
+  session,
+  syncDialogOpen,
+} from '@/assembly/runtime/state'
+import { buildConfigPayload, writeRemoteConfig } from '@/assembly/runtime/config'
+import { runExclusiveConfigWrite } from '@/assembly/runtime/autosave'
+import { handleForbiddenError, redirectToLogin, refreshSession } from '@/assembly/runtime/auth'
+import { classifyControlError } from '@/assembly/runtime/remote'
+import { ZashdError } from '@/assembly/runtime/zashd-client'
+import { showNotification } from '@/helper/notification'
+import {
+  ArrowsRightLeftIcon,
   ChevronRightIcon,
   ChevronUpDownIcon,
   Cog6ToothIcon,
   ServerIcon,
   WrenchScrewdriverIcon,
 } from '@heroicons/vue/24/outline'
+import type { Backend } from '@/types'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, type CSSProperties } from 'vue'
 
 const GAP = 4
@@ -326,13 +365,86 @@ const open = () => {
 
 const toggle = () => (isOpen.value ? close() : open())
 
-const switchTo = (uuid: string) => {
-  setActiveBackend(uuid)
-  close()
+const remoteSwitching = ref(false)
+
+const canSwitch = (backend: Backend) => {
+  if (!isRemoteMode.value) return true
+  if (!configWritable.value) return false
+  if (remoteSwitching.value) return false
+  if (backend.uuid === activeUuid.value) return false
+  if (backend.type === 'dae') return false
+  return true
+}
+
+const handleRemoteSwitchError = async (error: unknown) => {
+  const info = classifyControlError(error)
+  const target = apiBase.value ?? undefined
+
+  if (info.kind === 'unauthenticated') {
+    redirectToLogin({ target, returnTo: window.location.href })
+    return
+  }
+  if (info.kind === 'read_only') {
+    await refreshSession(target)
+    showNotification({ content: 'readOnlyActionDenied', type: 'alert-warning' })
+    return
+  }
+  if (info.kind === 'forbidden' || info.kind === 'csrf_failed') {
+    if (error instanceof ZashdError) await handleForbiddenError(error, target)
+    showNotification({
+      content: info.kind === 'csrf_failed' ? 'sessionExpired' : 'remoteForbidden',
+      type: 'alert-error',
+    })
+    return
+  }
+  if (info.kind === 'conflict') {
+    showNotification({ content: 'configConflict', type: 'alert-warning', timeout: 0 })
+    window.setTimeout(() => window.location.reload(), 1200)
+    return
+  }
+  if (info.kind === 'network') {
+    showNotification({ content: 'syncConfigNetwork', type: 'alert-error' })
+    return
+  }
+  showNotification({ content: 'remoteBackendWriteFailed', type: 'alert-error' })
+}
+
+const switchTo = async (uuid: string) => {
+  if (!isRemoteMode.value) {
+    setActiveBackend(uuid)
+    close()
+    return
+  }
+
+  const backend = backendList.value.find((item) => item.uuid === uuid)
+  if (!backend || !canSwitch(backend)) return
+
+  remoteSwitching.value = true
+  clearRemoteError()
+  try {
+    await runExclusiveConfigWrite(async () => {
+      await writeRemoteConfig(buildConfigPayload({ activeUuid: uuid }), {
+        csrf: session.value?.csrfToken,
+        ifMatch: remoteRevision.value,
+      })
+    })
+    close()
+    window.location.reload()
+  } catch (error) {
+    await handleRemoteSwitchError(error)
+  } finally {
+    remoteSwitching.value = false
+  }
 }
 
 const manage = () => {
+  if (isRemoteMode.value && !configWritable.value) return
   openBackendManager(backendList.value.length ? { mode: 'list' } : { mode: 'create' })
+  close()
+}
+
+const openSyncConfig = () => {
+  syncDialogOpen.value = true
   close()
 }
 

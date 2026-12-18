@@ -41,6 +41,13 @@ export default defineConfig({
       registerType: 'autoUpdate',
       includeAssets: ['favicon.svg', 'favicon-dark.svg'],
       workbox: {
+        // The app uses hash routing, so only the app entry needs SPA navigation fallback.
+        // Everything else same-origin (API/truth prefixes such as /api or /backend, OIDC
+        // callbacks, /manifest.json and /image URLs) must go to the network untouched.
+        // Root deployment only: if the UI is served under /ui/, change the allowlist to
+        // [/^\/ui\/(?:index\.html)?$/].
+        navigateFallback: 'index.html',
+        navigateFallbackAllowlist: [/^\/$/, /^\/index\.html$/],
         // The globe is lazy-loaded, but its local textures and bundled attribution must
         // remain available after the first PWA install/update for offline cache reuse.
         globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2,webp,jpg,md}'],

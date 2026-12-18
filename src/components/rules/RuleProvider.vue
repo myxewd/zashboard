@@ -34,8 +34,13 @@
       <button
         v-if="ruleProvider.vehicleType !== 'Inline'"
         :class="
-          twMerge('btn btn-circle btn-ghost btn-xs sm:ml-1.5', isUpdating ? 'animate-spin' : '')
+          twMerge(
+            'btn btn-circle btn-ghost btn-xs sm:ml-1.5',
+            isUpdating ? 'animate-spin' : '',
+            !mihomoWritable && 'pointer-events-none opacity-30',
+          )
         "
+        :disabled="!mihomoWritable"
         @click="updateRuleProviderClickHandler"
       >
         <ArrowPathIcon class="h-3.5 w-3.5 opacity-60" />
@@ -45,6 +50,7 @@
 </template>
 
 <script setup lang="ts">
+import { mihomoWritable } from '@/assembly/runtime/state'
 import { rulesFilter } from '@/store/rules'
 import { updateRuleProvider } from '@/assembly/rules'
 import HighlightText from '@/components/common/HighlightText.vue'

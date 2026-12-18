@@ -15,7 +15,9 @@
   >
     <template #title-right>
       <button
+        v-if="!isRemoteMode"
         class="btn btn-xs absolute top-2 right-10"
+        data-testid="dashboard-reset-settings"
         @click="handlerClickResetSettings"
       >
         {{ $t('resetSettings') }}
@@ -92,107 +94,128 @@
       </div>
     </template>
 
-    <div class="settings-section-label">
-      {{ $t('dashboardSettingsJsonFile') }}
-    </div>
-    <div class="settings-grid">
-      <div class="setting-item">
-        <div class="setting-item-label">
-          {{ $t('exportSettings') }}
-        </div>
-        <button
-          class="btn btn-sm"
-          @click="exportSettings"
-        >
-          <ArrowUpTrayIcon class="h-4 w-4" />
-        </button>
+    <template v-if="!isRemoteMode">
+      <div class="settings-section-label">
+        {{ $t('accountSettings') }}
       </div>
-      <div class="setting-item">
-        <div class="setting-item-label">
-          {{ $t('importFromFile') }}
-        </div>
-        <button
-          class="btn btn-sm"
-          @click="importSettingsFromFile"
-        >
-          <ArrowDownTrayIcon class="h-4 w-4" />
-        </button>
-      </div>
-    </div>
-
-    <div class="settings-section-label">
-      {{ $t('dashboardSettingsUrl') }}
-    </div>
-    <div class="settings-grid">
-      <div class="setting-item max-sm:flex-col max-sm:items-start! max-sm:py-3">
-        <div class="setting-item-label shrink-0!">
-          {{ $t('importFromUrl') }}
-        </div>
-        <div class="flex items-center gap-2 max-sm:flex-wrap">
-          <div class="join flex-1">
-            <TextInput
-              v-model="importSettingsUrl"
-              class="join-item max-w-none flex-1"
-            />
-            <button
-              class="btn btn-sm join-item"
-              @click="importSettingsFromUrlHandler()"
-            >
-              <ArrowDownTrayIcon class="h-4 w-4" />
-            </button>
+      <div class="settings-grid">
+        <div class="setting-item">
+          <div class="setting-item-label">
+            {{ $t('syncConfig') }}
           </div>
-          <QuestionMarkCircleIcon
-            v-if="importSettingsUrl === DEFAULT_SETTINGS_URL"
-            class="h-4 w-4 shrink-0"
-            @mouseenter="
-              showTip($event, $t('importFromBackendTip'), {
-                appendTo: 'parent',
-              })
-            "
-          />
           <button
-            v-else
+            type="button"
             class="btn btn-sm"
-            @click="importSettingsUrl = DEFAULT_SETTINGS_URL"
+            data-testid="dashboard-sync-config"
+            @click="openSyncConfig"
           >
-            {{ $t('reset') }}
+            <ArrowDownTrayIcon class="h-4 w-4" />
           </button>
         </div>
       </div>
-      <div class="setting-item">
-        <div class="setting-item-label flex items-center gap-2">
-          {{ $t('autoImportFromUrl') }}
-          <QuestionMarkCircleIcon
-            class="h-4 w-4 cursor-pointer"
-            @mouseenter="
-              showTip($event, $t('autoImportFromUrlTip'), {
-                appendTo: 'parent',
-              })
-            "
+
+      <div class="settings-section-label">
+        {{ $t('dashboardSettingsJsonFile') }}
+      </div>
+      <div class="settings-grid">
+        <div class="setting-item">
+          <div class="setting-item-label">
+            {{ $t('exportSettings') }}
+          </div>
+          <button
+            class="btn btn-sm"
+            @click="exportSettings"
+          >
+            <ArrowUpTrayIcon class="h-4 w-4" />
+          </button>
+        </div>
+        <div class="setting-item">
+          <div class="setting-item-label">
+            {{ $t('importFromFile') }}
+          </div>
+          <button
+            class="btn btn-sm"
+            @click="importSettingsFromFile"
+          >
+            <ArrowDownTrayIcon class="h-4 w-4" />
+          </button>
+        </div>
+      </div>
+
+      <div class="settings-section-label">
+        {{ $t('dashboardSettingsUrl') }}
+      </div>
+      <div class="settings-grid">
+        <div class="setting-item max-sm:flex-col max-sm:items-start! max-sm:py-3">
+          <div class="setting-item-label shrink-0!">
+            {{ $t('importFromUrl') }}
+          </div>
+          <div class="flex items-center gap-2 max-sm:flex-wrap">
+            <div class="join flex-1">
+              <TextInput
+                v-model="importSettingsUrl"
+                class="join-item max-w-none flex-1"
+              />
+              <button
+                class="btn btn-sm join-item"
+                @click="importSettingsFromUrlHandler()"
+              >
+                <ArrowDownTrayIcon class="h-4 w-4" />
+              </button>
+            </div>
+            <QuestionMarkCircleIcon
+              v-if="importSettingsUrl === DEFAULT_SETTINGS_URL"
+              class="h-4 w-4 shrink-0"
+              @mouseenter="
+                showTip($event, $t('importFromBackendTip'), {
+                  appendTo: 'parent',
+                })
+              "
+            />
+            <button
+              v-else
+              class="btn btn-sm"
+              @click="importSettingsUrl = DEFAULT_SETTINGS_URL"
+            >
+              {{ $t('reset') }}
+            </button>
+          </div>
+        </div>
+        <div class="setting-item">
+          <div class="setting-item-label flex items-center gap-2">
+            {{ $t('autoImportFromUrl') }}
+            <QuestionMarkCircleIcon
+              class="h-4 w-4 cursor-pointer"
+              @mouseenter="
+                showTip($event, $t('autoImportFromUrlTip'), {
+                  appendTo: 'parent',
+                })
+              "
+            />
+          </div>
+          <input
+            v-model="autoImportSettings"
+            type="checkbox"
+            class="toggle"
           />
         </div>
-        <input
-          v-model="autoImportSettings"
-          type="checkbox"
-          class="toggle"
-        />
-      </div>
-      <div
-        v-if="autoImportSettings || skipImportSettingsConfirm"
-        class="setting-item"
-      >
-        <div class="setting-item-label">
-          {{ $t('confirmBeforeOverride') }}
+        <div
+          v-if="autoImportSettings || skipImportSettingsConfirm"
+          class="setting-item"
+        >
+          <div class="setting-item-label">
+            {{ $t('confirmBeforeOverride') }}
+          </div>
+          <input
+            v-model="skipImportSettingsConfirm"
+            type="checkbox"
+            class="toggle"
+            :true-value="false"
+            :false-value="true"
+          />
         </div>
-        <input
-          v-model="skipImportSettingsConfirm"
-          type="checkbox"
-          class="toggle"
-          :true-value="false"
-          :false-value="true"
-        />
       </div>
-    </div>
+    </template>
     <input
       ref="inputRef"
       type="file"
@@ -206,6 +229,7 @@
 <script setup lang="ts">
 import { deleteSyncedSettings, setSyncedSettings } from '@/assembly/storage'
 import { can } from '@/assembly/backend'
+import { isRemoteMode, syncDialogOpen } from '@/assembly/runtime/state'
 import {
   autoImportSettings,
   autoSyncSettings,
@@ -250,7 +274,12 @@ withDefaults(
 const inputRef = ref<HTMLInputElement>()
 const dashboardSettingsDialogShow = ref(false)
 const isStorageSubmitting = ref(false)
-const showSyncSettings = computed(() => can('syncSettings'))
+const showSyncSettings = computed(() => !isRemoteMode.value && can('syncSettings'))
+
+const openSyncConfig = () => {
+  dashboardSettingsDialogShow.value = false
+  syncDialogOpen.value = true
+}
 
 const { showTip } = useTooltip()
 const { t } = useI18n()

@@ -5,23 +5,18 @@
   >
     <div class="flex flex-col gap-2 overflow-hidden text-sm">
       <div
-        class="border-base-300 mt-2 flex cursor-pointer items-center gap-3 rounded-lg border-2 border-dashed p-3 transition-colors"
-        :class="{ 'border-primary bg-primary/5': isDraggingNew }"
-        @dragover.prevent="isDraggingNew = true"
-        @dragleave="isDraggingNew = false"
-        @drop.prevent="handleDropNew"
+        class="border-base-300 mt-2 flex items-center gap-3 rounded-lg border-2 border-dashed p-3 transition-colors"
       >
         <div
           class="bg-base-200 flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-md"
-          @click="fileInputRef?.click()"
         >
           <ProxyIcon
-            v-if="newIconReflect.icon"
-            :icon="newIconReflect.icon"
+            v-if="isNewIconValid"
+            :icon="resolvedNewIcon"
             :size="32"
             :margin="0"
           />
-          <ArrowUpTrayIcon
+          <PhotoIcon
             v-else
             class="h-5 w-5 opacity-40"
           />
@@ -40,14 +35,22 @@
           <TextInput
             v-model="newIconReflect.icon"
             class="w-full"
-            :placeholder="$t('dropOrClickUpload')"
+            :class="isNewIconInvalid ? 'input-error' : ''"
+            placeholder="Icon URL"
             :clearable="true"
             @keydown.enter="() => addIconReflect()"
             @click.stop
           />
+          <span
+            v-if="isNewIconInvalid"
+            class="text-error text-xs"
+          >
+            Enter a valid http(s) image URL.
+          </span>
         </div>
         <button
           class="btn btn-sm btn-circle"
+          :disabled="!canAddIcon"
           @click.stop="() => addIconReflect()"
         >
           <PlusIcon class="h-4 w-4 shrink-0" />
@@ -59,18 +62,13 @@
             v-for="iconReflect in iconReflectList"
             :key="iconReflect.uuid"
             class="border-base-300 flex items-center gap-2 rounded-lg border p-2 transition-colors"
-            :class="{ 'border-primary bg-primary/5': dragOverId === iconReflect.uuid }"
-            @dragover.prevent="dragOverId = iconReflect.uuid"
-            @dragleave="dragOverId = ''"
-            @drop.prevent="handleDropOnItem($event, iconReflect)"
           >
             <div
-              class="bg-base-200 flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded-md"
-              @click="triggerUploadForItem(iconReflect)"
+              class="bg-base-200 flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-md"
             >
               <ProxyIcon
                 v-if="iconReflect.icon"
-                :icon="iconReflect.icon"
+                :icon="resolvedIcon(iconReflect.icon)"
                 :size="28"
                 :margin="0"
               />
@@ -86,11 +84,25 @@
                 :placeholder="$t('groupName')"
               />
               <TextInput
-                v-model="iconReflect.icon"
                 class="w-full"
+                :class="getRowError(iconReflect) ? 'input-error' : ''"
+                :model-value="getIconDraft(iconReflect)"
                 placeholder="Icon URL"
                 :clearable="true"
+                @update:model-value="updateIconDraft(iconReflect, $event)"
               />
+              <span
+                v-if="getRowError(iconReflect)"
+                class="text-error text-xs"
+              >
+                {{ getRowError(iconReflect) }}
+              </span>
+              <span
+                v-else-if="isLegacyDataIcon(iconReflect.icon)"
+                class="text-base-content/60 text-xs"
+              >
+                Legacy embedded icon (browser only). Enter an http(s) URL to replace it.
+              </span>
             </div>
             <button
               class="btn btn-sm btn-circle"
@@ -104,13 +116,6 @@
     </div>
   </DialogWrapper>
 
-  <input
-    ref="fileInputRef"
-    type="file"
-    accept="image/*"
-    class="hidden"
-    @change="handleFileSelect"
-  />
   <SettingItem :setting-key="PROXIES_ITEM_KEYS.icon">
     <div class="setting-item-label">
       {{ $t('customIcon') }}
@@ -126,102 +131,70 @@
 </template>
 
 <script setup lang="ts">
+import { proxyGroupList } from '@/assembly/proxies'
 import ProxyIcon from '@/components/proxies/ProxyIcon.vue'
 import SettingItem from '@/components/settings/SettingItem.vue'
 import { PROXIES_ITEM_KEYS } from '@/config/settings-items'
-import { proxyGroupList } from '@/assembly/proxies'
+import { isHttpImageUrl, resolveImageUrl } from '@/helper/image-url'
 import { iconReflectList } from '@/store/settings'
-import {
-  ArrowUpTrayIcon,
-  PencilSquareIcon,
-  PhotoIcon,
-  PlusIcon,
-  TrashIcon,
-} from '@heroicons/vue/24/outline'
+import { PencilSquareIcon, PhotoIcon, PlusIcon, TrashIcon } from '@heroicons/vue/24/outline'
 import { useSessionStorage } from '@vueuse/core'
 import { v4 as uuid } from 'uuid'
-import { reactive, ref, watch } from 'vue'
+import { computed, reactive, watch } from 'vue'
 import DialogWrapper from '../../common/DialogWrapper.vue'
 import TextInput from '../../common/TextInput.vue'
 
-const dialogVisible = useSessionStorage('cache/icon-dialog-visible', false)
-const isDraggingNew = ref(false)
-const dragOverId = ref('')
-const fileInputRef = ref<HTMLInputElement>()
+type IconReflect = { icon: string; name: string; uuid: string }
 
+const dialogVisible = useSessionStorage('cache/icon-dialog-visible', false)
 const newIconReflect = reactive({
   name: '',
   icon: '',
 })
 
-let uploadTargetItem: { icon: string; name: string; uuid: string } | null = null
+const iconDrafts = reactive<Record<string, string>>({})
 
-const readFileAsIcon = (file: File): Promise<string> => {
-  return new Promise((resolve, reject) => {
-    if (!file.type.startsWith('image/')) {
-      reject(new Error('Not an image file'))
-      return
-    }
+const isLegacyDataIcon = (icon: string) => /^data:/i.test(icon.trim())
 
-    if (file.type === 'image/svg+xml') {
-      const reader = new FileReader()
-      reader.onload = () => {
-        resolve('data:image/svg+xml,' + (reader.result as string))
-      }
-      reader.onerror = () => reject(reader.error)
-      reader.readAsText(file)
-    } else {
-      const reader = new FileReader()
-      reader.onload = () => {
-        resolve(reader.result as string)
-      }
-      reader.onerror = () => reject(reader.error)
-      reader.readAsDataURL(file)
-    }
-  })
+const resolvedIcon = (icon: string) => resolveImageUrl(icon.trim())
+const resolvedNewIcon = computed(() => resolveImageUrl(newIconReflect.icon.trim()))
+
+const isNewIconValid = computed(() => isHttpImageUrl(newIconReflect.icon))
+const isNewIconInvalid = computed(
+  () => newIconReflect.icon.trim().length > 0 && !isNewIconValid.value,
+)
+const canAddIcon = computed(() => !!newIconReflect.name && isNewIconValid.value)
+
+const getIconDraft = (item: IconReflect) => {
+  const draft = iconDrafts[item.uuid]
+
+  if (draft !== undefined) return draft
+
+  // Legacy embedded icons are previewed but not exposed as an editable URL.
+  return isLegacyDataIcon(item.icon) ? '' : item.icon
 }
 
-const getImageFileFromEvent = (e: DragEvent): File | undefined => {
-  return Array.from(e.dataTransfer?.files || []).find((f) => f.type.startsWith('image/'))
+const getRowError = (item: IconReflect) => {
+  const value = getIconDraft(item).trim()
+
+  if (!value || isHttpImageUrl(value)) return ''
+
+  return 'Enter a valid http(s) image URL.'
 }
 
-const handleDropNew = async (e: DragEvent) => {
-  isDraggingNew.value = false
-  const file = getImageFileFromEvent(e)
-  if (!file) return
-  newIconReflect.icon = await readFileAsIcon(file)
-}
+const updateIconDraft = (item: IconReflect, value: string | undefined) => {
+  const next = value ?? ''
+  iconDrafts[item.uuid] = next
+  const trimmed = next.trim()
 
-const handleDropOnItem = async (
-  e: DragEvent,
-  item: { icon: string; name: string; uuid: string },
-) => {
-  dragOverId.value = ''
-  const file = getImageFileFromEvent(e)
-  if (!file) return
-  item.icon = await readFileAsIcon(file)
-}
-
-const triggerUploadForItem = (item: { icon: string; name: string; uuid: string }) => {
-  uploadTargetItem = item
-  fileInputRef.value?.click()
-}
-
-const handleFileSelect = async (e: Event) => {
-  const file = (e.target as HTMLInputElement).files?.[0]
-  if (!file) return
-
-  const iconData = await readFileAsIcon(file)
-
-  if (uploadTargetItem) {
-    uploadTargetItem.icon = iconData
-    uploadTargetItem = null
-  } else {
-    newIconReflect.icon = iconData
+  if (!trimmed) {
+    // Keep a legacy icon until the user replaces it; other rows can be cleared.
+    if (!isLegacyDataIcon(item.icon)) item.icon = ''
+    return
   }
 
-  if (fileInputRef.value) {
-    fileInputRef.value.value = ''
+  if (isHttpImageUrl(trimmed)) {
+    item.icon = trimmed
   }
 }
 
@@ -231,20 +204,31 @@ const resetNewIconReflect = () => {
 }
 
 const addIconReflect = (keepDialogOpen = true) => {
-  if (!newIconReflect.name || !newIconReflect.icon) return
+  const icon = newIconReflect.icon.trim()
+
+  if (!newIconReflect.name || !isHttpImageUrl(icon)) return
+
   dialogVisible.value = keepDialogOpen
-  iconReflectList.value.push({ ...newIconReflect, uuid: uuid() })
+  iconReflectList.value.push({ ...newIconReflect, icon, uuid: uuid() })
   resetNewIconReflect()
 }
 
 const removeIconReflect = (uuid: string) => {
   const index = iconReflectList.value.findIndex((item) => item.uuid === uuid)
+
+  if (index === -1) return
+
+  delete iconDrafts[uuid]
   iconReflectList.value.splice(index, 1)
 }
 
 watch(dialogVisible, (visible, wasVisible) => {
   if (!visible && wasVisible) {
     addIconReflect(false)
+    resetNewIconReflect()
+
+    // Discard unsaved/invalid URL drafts so reopening shows the stored icons.
+    for (const key of Object.keys(iconDrafts)) delete iconDrafts[key]
   }
 })
 </script>

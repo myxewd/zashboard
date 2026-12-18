@@ -1,3 +1,5 @@
+import { apiBase, isRemoteMode } from '@/assembly/runtime/state'
+import { getRuntimeStorage, listRuntimeKeys } from '@/assembly/runtime/storage'
 import { MIN_PROXY_CARD_WIDTH, PROXY_CARD_SIZE } from '@/constant'
 import type { Backend, BackendType } from '@/types'
 import { useMediaQuery } from '@vueuse/core'
@@ -41,10 +43,12 @@ export const prettyUptimeHelper = (seconds: number) => {
 
 export const getDashboardSettingsFromStorage = () => {
   const settings: Record<string, string> = {}
+  const storage = getRuntimeStorage()
 
-  for (const key in localStorage) {
+  for (const key of listRuntimeKeys()) {
     if (key.startsWith('config/')) {
-      settings[key] = localStorage.getItem(key) as string
+      const value = storage.getItem(key)
+      if (value !== null) settings[key] = value
     }
   }
 
@@ -52,9 +56,11 @@ export const getDashboardSettingsFromStorage = () => {
 }
 
 export const applyDashboardSettingsToStorage = (settings: Record<string, unknown>) => {
+  const storage = getRuntimeStorage()
+
   for (const key in settings) {
     if (key.startsWith('config/')) {
-      localStorage.setItem(key, settings[key] as string)
+      storage.setItem(key, settings[key] as string)
     }
   }
 }
@@ -71,11 +77,10 @@ export const exportSettings = () => {
 }
 
 export const resetSettings = () => {
-  const keysToReset = Object.keys(localStorage).filter((key) => {
-    return key.startsWith('config/')
-  })
+  const storage = getRuntimeStorage()
+  const keysToReset = listRuntimeKeys().filter((key) => key.startsWith('config/'))
 
-  keysToReset.forEach((key) => localStorage.removeItem(key))
+  keysToReset.forEach((key) => storage.removeItem(key))
   window.location.reload()
 }
 
@@ -91,6 +96,12 @@ export const getUrlFromBackend = (end: {
   port: string
   secondaryPath?: string
 }) => {
+  // URL mode: every mihomo API/WS/probe goes through the zashd proxy. Backend metadata
+  // (host/port/protocol/path) is only displayed/edited and sent back as zashd upstream config.
+  if (isRemoteMode.value && apiBase.value) {
+    return `${apiBase.value}/clash`
+  }
+
   return `${end.protocol}://${getHostFromBackend(end)}${end.secondaryPath || ''}`
 }
 

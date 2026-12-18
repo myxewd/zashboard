@@ -29,3 +29,14 @@ coverage
 *.sw?
 
 *.tsbuildinfo
+
+# zashd / Python
+server/.venv/
+server/config.yaml
+server/.env
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+server/.image-cache/

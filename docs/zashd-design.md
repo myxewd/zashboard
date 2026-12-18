@@ -1,6 +1,6 @@
 # zashd 与 truth 模式设计方案（v3，已确认）
 
-> 状态：需求与方案均已确认，开始实现。基线：`main` @ `0efdd39`（已提交上一轮延迟测速修复）。
+> 状态：需求与方案均已确认；实现已落地，差异、验证证据与部署注意事项见 [`docs/zashd-implementation.md`](./zashd-implementation.md)。基线：`main` @ `0efdd39`（已提交上一轮延迟测速修复）。
 >
 > 2026-12-19 最终确认：服务端持有 token（配置库 active backend password）；browser 同步目标与登录范围；单份中心配置；`allowed-grp`=writer、`readonly-grp`=reader（两组并集授予访问；同时直接属于两组则登录拒绝；reader 全面只读，含 mihomo 变更；两组不得有交集、至少一组非空）；URL 模式空配置直接进入 zashboard 配置页；后端实例在 devmode 下可编辑；图片策略；Keycloak + ID token groups（**Full group path 开启**，配置写完整路径如 `/evr/zashd-lab`；claim 只含直接成员）；不做 RP-initiated logout / form_post；登出后跳 `prompt=login` 重新认证（已接受）。
 

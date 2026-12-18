@@ -1,5 +1,6 @@
 import { can } from '@/assembly/backend'
 import { activeConnections, disconnectAll, disconnectById, isPaused } from '@/assembly/connections'
+import { mihomoWritable } from '@/assembly/runtime/state'
 import { useCtrlsBar } from '@/composables/use-ctrls-bar'
 import { useTooltip } from '@/composables/use-tooltip'
 import {
@@ -320,7 +321,7 @@ export default defineComponent({
           {can('connectionsClose') && (
             <button
               class="btn btn-circle btn-sm"
-              disabled={isClosedOnlyView.value}
+              disabled={isClosedOnlyView.value || !mihomoWritable.value}
               onClick={handlerClickCloseAll}
             >
               <XMarkIcon class="h-4 w-4" />

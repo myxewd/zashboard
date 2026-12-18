@@ -51,7 +51,7 @@
             !showMobileIndex && 'absolute! top-full right-2 left-2 mt-1',
           ]"
           @select="openSetting"
-          @customize="customizationOpen = true"
+          @customize="openCustomization"
         />
 
         <button
@@ -74,6 +74,7 @@
           <ArrowPathIcon class="h-4 w-4" />
         </button>
         <button
+          v-if="canCustomizeSettings"
           type="button"
           class="btn btn-circle btn-ghost btn-sm shrink-0"
           :title="$t('customizeSettingsPage')"
@@ -160,7 +161,7 @@
         <SettingsSearch
           class="mb-3"
           @select="openSetting"
-          @customize="customizationOpen = true"
+          @customize="openCustomization"
         />
 
         <NavMenu
@@ -173,6 +174,7 @@
 
         <div class="mt-3 flex gap-2">
           <button
+            v-if="canCustomizeSettings"
             type="button"
             class="btn btn-sm flex-1"
             @click="customizationOpen = true"
@@ -235,12 +237,17 @@
       </main>
     </div>
 
-    <SettingsCustomizationDialog v-model="customizationOpen" />
+    <SettingsCustomizationDialog
+      v-if="canCustomizeSettings"
+      v-model="customizationOpen"
+    />
   </div>
 </template>
 
 <script setup lang="ts">
 import { backendProbe } from '@/assembly/version'
+import { configWritable, isRemoteMode } from '@/assembly/runtime/state'
+import AccountSettings from '@/components/settings/account/AccountSettings.vue'
 import BackendStatusDot from '@/components/common/BackendStatusDot.vue'
 import CtrlsBar from '@/components/common/CtrlsBar.vue'
 import SelectInput from '@/components/common/SelectInput.vue'
@@ -302,6 +309,10 @@ const connectionStatus = computed<ReachabilityStatus>(() => {
 
 const customizationOpen = ref(false)
 const mobileSearchOpen = ref(false)
+const canCustomizeSettings = computed(() => !isRemoteMode.value || configWritable.value)
+const openCustomization = () => {
+  if (canCustomizeSettings.value) customizationOpen.value = true
+}
 const showSideNavigation = computed(() => !isMiddleScreen.value && width.value >= 900)
 const {
   sectionKey: routeSection,
@@ -320,6 +331,7 @@ const categoryComponents: Record<SETTINGS_MENU_KEY, Component> = {
   [SETTINGS_MENU_KEY.backend]: BackendSettings,
   [SETTINGS_MENU_KEY.proxies]: ProxiesSettings,
   [SETTINGS_MENU_KEY.connections]: ConnectionsSettings,
+  [SETTINGS_MENU_KEY.account]: AccountSettings,
 }
 const allCategoryComponents: CategoryView[] = SETTINGS_CATEGORIES.map((category) => ({
   ...category,

@@ -1,0 +1,95 @@
+# zashd configuration example. Copy to server/config.yaml (gitignored) and
+# replace placeholders / inject secrets via environment variables.
+# zashd routes start at "/" internally; Caddy strips the external /api prefix.
+devmode: false
+
+server:
+  listen: '0.0.0.0:8787'
+  # Browser-visible API base URL, including the external prefix. Used for OIDC
+  # redirect URI, cookie Path and allowed-origin checks. Never derived from Host.
+  public-url: 'https://clash.lab.coxre.net/api'
+  allowed-origins:
+    - 'https://clash.lab.coxre.net'
+  cookie-path: '/api'
+
+database:
+  url: '${ZASHD_DATABASE_URL}'
+  pool-size: 5
+
+session:
+  ttl-seconds: 28800
+  idle-seconds: 3600
+  # Path=/api cannot use __Host-; __Secure- is valid with cookie-secure=true.
+  cookie-name: '__Secure-zashd_session'
+  cookie-secure: true
+  cookie-same-site: lax
+
+auth:
+  oidc:
+    issuer: 'https://keycloak.example.com/realms/main'
+    # Optional explicit discovery URL; defaults to issuer + /.well-known/openid-configuration
+    discovery-url: null
+    client-id: 'zashboard'
+    client-secret: '${ZASHD_OIDC_CLIENT_SECRET}'
+    scopes: ['openid', 'profile', 'email']
+    # Must equal server.public-url + "/auth/callback" and match Keycloak exactly.
+    redirect-url: 'https://clash.lab.coxre.net/api/auth/callback'
+    # Optional explicit endpoint overrides for unusual networks/IdP setups.
+    authorization-endpoint: null
+    token-endpoint: null
+    jwks-uri: null
+    # Keycloak "groups" claim, Full group path ON; exact full-path matching.
+    allowed-grp: ['/evr/zashd-lab'] # writer: config writes + mihomo control
+    readonly-grp: ['/evr/zashd-lab-readonly'] # reader: full read-only; may be []
+    groups-claim: 'groups'
+    leeway-seconds: 60
+    pkce: true
+    token-endpoint-auth-method: client_secret_basic
+    # Optional PEM CA bundle when the IdP uses a private CA (default: system roots).
+    ca-file: null
+    # Optional signing key for the short-lived OIDC transaction cookie. If empty,
+    # a key is derived from client-secret.
+    transaction-secret: '${ZASHD_OIDC_TRANSACTION_SECRET:-}'
+    # transaction-cookie-name: null
+    # transaction-ttl-seconds: 600
+
+proxy:
+  # Optional operator override for the active backend's host/port/secondaryPath.
+  # Token still comes from the active backend's password. Must point at the same mihomo.
+  upstream-url: null
+  connect-timeout-seconds: 5
+  read-timeout-seconds: 60
+  max-body-bytes: 33554432
+  ws-max-message-bytes: 16777216
+  ws-max-lifetime-seconds: 900
+  ws-check-interval-seconds: 15
+  ws-open-timeout-seconds: 10
+
+image-proxy:
+  enabled: true
+  mode: 'public' # public | allowlist
+  allowed-hosts: [] # e.g. ["*.example.com", "cdn.example.com"]
+  allow-http: false
+  allow-svg: false
+  max-bytes: 5242880
+  timeout-seconds: 10
+  cache-dir: '/var/cache/zashd/images' # set to null to disable disk cache (e.g. local dev)
+  cache-max-bytes: 268435456
+  cache-ttl-seconds: 86400
+  max-url-length: 4096
+  allow-nonstandard-ports: false
+  max-concurrency: 8
+  rate-limit-per-minute: 0 # 0 disables the per-session rate limit
+
+config:
+  max-total-bytes: 2097152
+  max-value-bytes: 524288
+  max-settings-keys: 500
+  max-key-length: 256
+  max-request-body-bytes: 2621440
+  max-backends: 100
+  max-backend-string-length: 2048
+
+logging:
+  level: info
+  format: json

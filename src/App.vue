@@ -5,6 +5,9 @@ import { computed, onMounted, ref, type Ref, watch } from 'vue'
 import { RouterView } from 'vue-router'
 import BackendConnectionError from './components/common/BackendConnectionError.vue'
 import BackendSwitchToast from './components/common/BackendSwitchToast.vue'
+import RemoteConnectionError from './components/common/RemoteConnectionError.vue'
+import RuntimeStatusBanner from './components/common/RuntimeStatusBanner.vue'
+import SyncConfigDialog from './components/common/SyncConfigDialog.vue'
 import BackendManager from './components/settings/backend/BackendManager.vue'
 import DaeConfigModal from './components/settings/backend/DaeConfigModal.vue'
 import UpdateConfigModal from './components/settings/backend/UpdateConfigModal.vue'
@@ -27,7 +30,14 @@ import {
   syncSettingsFromCore,
 } from './helper/auto-import-settings'
 import { backgroundImage } from './helper/indexeddb'
-import { initNotification } from './helper/notification'
+import { initNotification, showNotification } from './helper/notification'
+import {
+  consumeRuntimeNotices,
+  isRemoteMode,
+  lastSyncResult,
+  runtimeNotices,
+  syncDialogOpen,
+} from './assembly/runtime/state'
 import { getBackendFromUrl } from './helper/utils'
 import { emoji, font, theme } from './store/settings'
 import { backendList, setActiveBackend } from './store/setup'
@@ -35,6 +45,10 @@ import type { Backend } from './types'
 
 const app = ref<HTMLElement>()
 const toast = ref<HTMLElement>()
+// DialogWrapper teleports into #app-content, which is this component's own root and
+// therefore does not exist until after this component has mounted. Defer dialogs that
+// are mounted unconditionally in browser mode until then.
+const appReady = ref(false)
 
 initNotification(toast as Ref<HTMLElement>)
 
@@ -101,9 +115,15 @@ const autoSwitchToURLBackendIfExists = () => {
   }
 }
 
-autoSwitchToURLBackendIfExists()
+// URL mode ignores URL backend parameters and never touches the browser backend list.
+if (!isRemoteMode.value) {
+  autoSwitchToURLBackendIfExists()
+}
 
 onMounted(async () => {
+  appReady.value = true
+  if (isRemoteMode.value) return
+
   if (autoImportSettings.value) {
     await importSettingsFromUrl()
   }
@@ -115,6 +135,58 @@ onMounted(async () => {
       console.error('Failed to auto-sync settings on app load:', e)
     }
   }
+})
+
+watch(
+  runtimeNotices,
+  () => {
+    for (const notice of consumeRuntimeNotices()) {
+      showNotification({
+        content: notice.content,
+        params: notice.params,
+        type: notice.type ?? 'alert-warning',
+        timeout: notice.timeout,
+      })
+    }
+  },
+  { immediate: true },
+)
+
+watch(lastSyncResult, (result) => {
+  if (!result || result.code === 'redirecting') return
+  if (syncDialogOpen.value) return
+
+  if (result.ok) {
+    showNotification({
+      content: 'syncConfigSuccess',
+      params: {
+        target: result.target ?? '',
+        revision: String(result.revision ?? 0),
+      },
+      type: 'alert-success',
+    })
+    return
+  }
+
+  const keyByCode: Record<string, string> = {
+    legacy_images: 'syncConfigLegacyImages',
+    read_only: 'syncConfigReadOnly',
+    invalid_target: 'syncConfigInvalidTarget',
+    target_mismatch: 'syncConfigInvalidTarget',
+    network_error: 'syncConfigNetwork',
+    timeout: 'syncConfigNetwork',
+    unauthenticated: 'sessionExpired',
+    auth_loop: 'sessionExpired',
+    conflict: 'configConflict',
+    forbidden: 'remoteForbidden',
+    role_conflict: 'remoteForbidden',
+  }
+  const content =
+    keyByCode[result.code ?? ''] ??
+    (result.status === 400 || result.status === 413 || result.status === 422
+      ? 'syncConfigRejected'
+      : 'syncConfigFailed')
+  showNotification({ content, type: 'alert-error', timeout: 6000 })
 })
 
 useAppearanceVars()
@@ -136,9 +208,15 @@ useKeyboard()
       aria-hidden="true"
       class="status-bar-tint"
     />
+    <RuntimeStatusBanner />
     <RouterView />
     <BackendSwitchToast />
-    <BackendConnectionError />
+    <BackendConnectionError v-if="!isRemoteMode" />
+    <RemoteConnectionError v-if="isRemoteMode" />
+    <SyncConfigDialog
+      v-if="appReady && !isRemoteMode"
+      v-model="syncDialogOpen"
+    />
     <BackendManager />
     <UpgradeCoreModal v-model="showUpgradeCoreModal" />
     <UpdateConfigModal v-model="showUpdateConfigModal" />

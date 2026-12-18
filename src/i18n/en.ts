@@ -652,6 +652,133 @@ const en = {
   daeGeneration: 'Generation',
   daeConfigRevision: 'Config revision',
   daeMissingInputs: 'Missing inputs',
+  settingsMenuAccount: 'Account',
+  settingsDescriptionAccount: 'Identity, role, zashd connection, and sign in or out',
+  accountSettings: 'Account',
+  profile: 'Profile',
+  displayName: 'Display name',
+  email: 'Email',
+  groups: 'Groups',
+  role: 'Role',
+  roleWriter: 'Writer (editable)',
+  roleReader: 'Read-only',
+  readOnlyUser:
+    'You are signed in as a read-only user. Configuration and mihomo changes are disabled.',
+  readOnlyConfig:
+    'Configuration is read-only for this account (writer role requires devmode to edit zashd config). mihomo runtime actions remain available.',
+  readOnlyBannerReader: 'Read-only mode: configuration and mihomo changes are disabled.',
+  readOnlyBannerConfig:
+    'Configuration is read-only (devmode is off). mihomo runtime actions are still available.',
+  signedIn: 'Signed in',
+  notSignedIn: 'Not signed in',
+  signedOut: 'Signed out',
+  signedInAs: 'Signed in as {name}',
+  login: 'Sign in',
+  logout: 'Sign out',
+  logoutConfirm:
+    'Sign out of this dashboard? Your Keycloak session is kept; in URL mode you will be asked to sign in again.',
+  sessionExpired: 'Your session has expired. Please sign in again.',
+  zashdTarget: 'zashd API base',
+  zashdTargetHint: 'The zashd API base URL including the /api prefix. Saved locally only.',
+  zashdStatus: 'zashd status',
+  devmode: 'Devmode',
+  devmodeOn: 'On',
+  devmodeOff: 'Off',
+  userId: 'User ID',
+  noGroups: 'No groups',
+  syncConfig: 'Sync configuration',
+  syncConfigTitle: 'Sync configuration to zashd',
+  syncConfigDesc: 'Push this browser configuration to zashd as a full replacement.',
+  syncConfigTarget: 'zashd API target',
+  syncConfigTargetHint: 'The zashd API base URL including /api. Defaults to this origin.',
+  syncConfigSettingsCount: 'Dashboard settings',
+  syncConfigBackends: 'Backend instances',
+  syncConfigActiveBackend: 'Active backend',
+  syncConfigScopeNote:
+    'Includes config/* settings, backend instances and the active backend. Excludes caches, dae session tokens, connection history and local images. This overwrites the current zashd configuration.',
+  syncConfigWarningNoBackend:
+    'No backend is configured in this browser; URL mode will open the setup page.',
+  syncConfigWarningNoActive:
+    'No active backend is set; the first backend will be selected as active.',
+  syncConfigWarningNoPassword:
+    'The active backend has no token; the URL-mode proxy will return 503 until a token is set.',
+  syncConfigWarningDae: 'dae backends are not supported in URL mode.',
+  syncConfigLegacyImages: 'Legacy uploaded images cannot be synced',
+  syncConfigLegacyImagesHint: 'Replace the following with http(s) image URLs before syncing:',
+  syncConfigSuccess: 'Configuration synced to {target} (revision {revision})',
+  syncConfigReadOnly:
+    'zashd is read-only for this account (reader role or devmode is off); configuration cannot be synced.',
+  syncConfigInvalidTarget: 'Enter a valid zashd API URL (http(s), including the /api prefix).',
+  syncConfigNetwork: 'Cannot reach zashd. Check the target URL and network.',
+  syncConfigFailed: 'Configuration sync failed.',
+  syncConfigRejected: 'zashd rejected the configuration payload (validation or size limit).',
+  syncConfigTargetSaved: 'Sync target saved.',
+  readOnlyActionDenied: 'This action is not allowed in read-only mode.',
+  configConflict: 'Configuration was updated elsewhere. Reload to get the latest version.',
+  configSaveFailed: 'Failed to save configuration. Retrying...',
+  configSaveRejected: 'zashd rejected the configuration. Check image URLs and value sizes.',
+  remoteConnectionError: 'Connection problem',
+  remoteConnectionErrorDetail:
+    'zashd could not complete the request. Retry, or sign out and sign in again.',
+  remoteBackendUnsupported: 'This backend is not supported in URL mode',
+  remoteBackendUnsupportedDetail:
+    'The active backend uses dae (or has an invalid address). Switch to a Clash backend in backend settings, or update the configuration.',
+  remoteBackendNotConfigured: 'No usable backend is configured',
+  remoteBackendNotConfiguredDetail:
+    'Configure a Clash backend with a valid host, port and token in backend settings.',
+  remoteTokenMissing: 'mihomo token is not configured',
+  remoteTokenMissingDetail:
+    'The active backend has no token. A writer with devmode can set it in backend settings; otherwise contact an administrator.',
+  remoteTokenRejected: 'mihomo rejected the stored token',
+  remoteTokenRejectedDetail:
+    'The token stored for the active backend is wrong. A writer with devmode can update it in backend settings.',
+  remoteUpstreamUnreachable: 'mihomo is unreachable',
+  remoteUpstreamUnreachableDetail:
+    'zashd could not connect to the mihomo controller. Check the backend host/port and network from zashd.',
+  remoteUpstreamTimeout: 'mihomo request timed out',
+  remoteUpstreamTimeoutDetail:
+    'zashd timed out while waiting for mihomo. Retry or check the controller.',
+  remoteZashdUnreachable: 'Cannot reach zashd',
+  remoteZashdUnreachableDetail:
+    'The zashd API is unreachable. Retry; if the problem persists, check the deployment.',
+  remoteRoleConflict: 'Account role conflict',
+  remoteRoleConflictDetail:
+    'This account belongs to both the writer and reader groups. Access is denied until an administrator fixes the Keycloak group membership.',
+  remoteForbidden: 'Access denied',
+  remoteForbiddenDetail:
+    'This account is not allowed to access this zashd instance. Contact an administrator.',
+  remoteAuthRequired: 'Sign in required',
+  remoteAuthRequiredDetail: 'Your session is no longer valid. Sign in again.',
+  remoteOpenBackendSettings: 'Backend settings',
+  remoteReLogin: 'Sign in again',
+  remoteBackendDaeUnsupportedTag: 'dae unsupported',
+  remoteBackendDaeUnsupported:
+    'The active backend is dae, which URL mode does not support. Switch to a Clash backend or delete it.',
+  remoteBackendReadOnly: 'Backend management requires writer role with devmode enabled.',
+  remoteBackendWriteFailed: 'Failed to update backend configuration.',
+  remoteBackendFormHint:
+    'This address is used by zashd to reach mihomo; the browser always accesses mihomo through the zashd /clash proxy. URL mode only supports Clash backends.',
+  remoteBackendHasToken: 'A token is already set. Leave the field blank to keep it.',
+  remoteBackendChangeToken: 'New token (optional)',
+  remoteBackendKeepTokenPlaceholder: 'Leave blank to keep the current token',
+  remoteBackendClearToken: 'Clear token',
+  remoteBackendKeepTokenHint: '(leave blank to keep)',
+  remoteBackendTokenWriteOnlyHint: 'The token is write-only and never returned by zashd.',
+  remoteBackendNewTokenWarning: 'No token entered; the proxy will return 503 until a token is set.',
+  remoteBackendNoToken: 'no token',
+  remoteSetupIntro:
+    'No backend is configured yet. Enter the mihomo controller address as reachable from zashd and its secret token.',
+  remoteSetupHostHint: 'Host and port are reached from zashd, not from this browser.',
+  remoteSetupTokenHint: 'Must match the non-empty secret configured in mihomo.',
+  remoteSetupTokenRequired: 'A token is required for the initial configuration.',
+  remoteSetupReadOnly: 'Configuration can be initialized only by a writer with devmode enabled.',
+  remoteSetupReadOnlyReader:
+    'Your account is read-only. Configuration can be initialized only by a writer with devmode enabled.',
+  remoteSetupStillEnter: 'Enter the panel anyway',
+  remoteSetupInvalidConfig:
+    'zashd rejected the initial configuration. Check the address, token and image URLs.',
+  remoteSetupFailed: 'Failed to initialize configuration.',
+  active: 'Active',
 }
 
 export type LANG_MESSAGE = typeof en

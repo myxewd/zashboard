@@ -1,5 +1,5 @@
 import { ROUTE_ICON_MAP, ROUTE_NAME, SETTINGS_MENU_KEY } from '@/constant'
-import { HomeIcon, ServerIcon } from '@heroicons/vue/24/outline'
+import { HomeIcon, ServerIcon, UserCircleIcon } from '@heroicons/vue/24/outline'
 import type { Component } from 'vue'
 
 export type SettingsCategoryItem = {
@@ -24,6 +24,7 @@ export const DEFAULT_SETTINGS_MENU_ORDER = [
   SETTINGS_MENU_KEY.overview,
   SETTINGS_MENU_KEY.proxies,
   SETTINGS_MENU_KEY.connections,
+  SETTINGS_MENU_KEY.account,
 ]
 
 export const SETTINGS_MENU_LABELS: Record<SETTINGS_MENU_KEY, string> = {
@@ -32,6 +33,7 @@ export const SETTINGS_MENU_LABELS: Record<SETTINGS_MENU_KEY, string> = {
   [SETTINGS_MENU_KEY.proxies]: 'settingsMenuProxies',
   [SETTINGS_MENU_KEY.connections]: 'settingsMenuConnections',
   [SETTINGS_MENU_KEY.overview]: 'settingsMenuOverview',
+  [SETTINGS_MENU_KEY.account]: 'settingsMenuAccount',
 }
 
 export const SETTINGS_CATEGORIES: SettingsCategory[] = [
@@ -441,6 +443,26 @@ export const SETTINGS_CATEGORIES: SettingsCategory[] = [
       },
     ],
   },
+  {
+    key: SETTINGS_MENU_KEY.account,
+    label: 'accountSettings',
+    description: 'settingsDescriptionAccount',
+    icon: UserCircleIcon,
+    items: [
+      {
+        key: `${SETTINGS_MENU_KEY.account}.profile`,
+        label: 'profile',
+        section: 'accountProfile',
+        keywords: ['account', 'identity', 'profile', 'role', 'groups', 'zashd'],
+      },
+      {
+        key: `${SETTINGS_MENU_KEY.account}.syncConfig`,
+        label: 'syncConfig',
+        section: 'accountSync',
+        keywords: ['sync', 'zashd', 'target', 'config'],
+      },
+    ],
+  },
 ]
 
 export function getAllKeysForCategory(categoryKey: SETTINGS_MENU_KEY): string[] {
@@ -458,6 +480,7 @@ export const OVERVIEW_ITEM_KEYS = keyMapByLabel(SETTINGS_MENU_KEY.overview)
 export const BACKEND_ITEM_KEYS = keyMapByLabel(SETTINGS_MENU_KEY.backend)
 export const PROXIES_ITEM_KEYS = keyMapByLabel(SETTINGS_MENU_KEY.proxies)
 export const CONNECTIONS_ITEM_KEYS = keyMapByLabel(SETTINGS_MENU_KEY.connections)
+export const ACCOUNT_ITEM_KEYS = keyMapByLabel(SETTINGS_MENU_KEY.account)
 
 function keyMapByLabel(categoryKey: SETTINGS_MENU_KEY): Record<string, string> {
   const category = SETTINGS_CATEGORIES.find((c) => c.key === categoryKey)

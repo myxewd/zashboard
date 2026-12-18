@@ -1,4 +1,5 @@
 import { useStorage } from '@/composables/use-storage'
+import { resolveImageUrl } from '@/helper/image-url'
 import { customBackgroundURL } from '@/store/settings'
 import dayjs from 'dayjs'
 import { computed, ref, watch } from 'vue'
@@ -109,6 +110,7 @@ export const LOCAL_IMAGE = 'local-image'
 
 const date = dayjs().format('YYYY-MM-DD')
 const backgroundInDB = ref('')
+const isLegacyLocalImage = (raw: string) => raw.startsWith(LOCAL_IMAGE)
 const getBackgroundInDB = async () => {
   backgroundInDB.value = (await getBase64FromIndexedDB()) || ''
 }
@@ -116,7 +118,7 @@ const getBackgroundInDB = async () => {
 watch(
   () => customBackgroundURL.value,
   () => {
-    if (customBackgroundURL.value.includes(LOCAL_IMAGE)) {
+    if (isLegacyLocalImage(customBackgroundURL.value)) {
       getBackgroundInDB()
     }
   },
@@ -125,33 +127,55 @@ watch(
   },
 )
 
+const HTTP_URL = /^https?:\/\//i
+
+// Apply the daily cache-buster to the upstream URL (before the image proxy
+// encodes it) so the proxy cache refreshes with the user's background.
+const appendDailyCacheBuster = (raw: string) => {
+  const hashIndex = raw.indexOf('#')
+  const request = hashIndex === -1 ? raw : raw.slice(0, hashIndex)
+  const hash = hashIndex === -1 ? '' : raw.slice(hashIndex)
+  const separator = request.includes('?') ? '&' : '?'
+
+  return request + separator + 'v=' + date + hash
+}
+
 const backgroundImageSource = computed(() => {
-  if (!customBackgroundURL.value) {
+  const raw = customBackgroundURL.value
+
+  if (!raw) {
     return ''
   }
 
-  if (customBackgroundURL.value.includes(LOCAL_IMAGE)) {
+  // Legacy uploaded images stay readable from IndexedDB in browser mode.
+  if (isLegacyLocalImage(raw)) {
     return backgroundInDB.value
   }
 
-  const querySeparator = customBackgroundURL.value.includes('?') ? '&' : '?'
-  return `${customBackgroundURL.value}${querySeparator}v=${date}`
+  const target = HTTP_URL.test(raw) ? appendDailyCacheBuster(raw) : raw
+
+  return resolveImageUrl(target)
 })
 
 export const backgroundImageLoaded = ref(false)
-type BackgroundLoadCache = Record<string, { date: string }>
+type BackgroundLoadCache = Record<string, { date: string; source?: string }>
 const backgroundLoadCache = useStorage<BackgroundLoadCache>(
   'cache/custom-background-image-load-status',
   {},
 )
 
-const getCachedBackgroundLoadStatus = (url: string) => {
-  const entry = backgroundLoadCache.value[url]
-  return entry?.date === date ? true : undefined
+const isCacheableBackground = (raw: string) => HTTP_URL.test(raw)
+
+const getCachedBackgroundLoadStatus = (raw: string, source: string) => {
+  const entry = backgroundLoadCache.value[raw]
+
+  return entry?.date === date && entry.source === source ? true : undefined
 }
 
-const cacheBackgroundLoadStatus = (url: string) => {
-  backgroundLoadCache.value[url] = { date }
+const cacheBackgroundLoadStatus = (raw: string, source: string) => {
+  // Keyed by raw URL, but the resolved source is part of the entry so a proxy
+  // state change (login/logout) or a new URL triggers a fresh preload.
+  backgroundLoadCache.value = { [raw]: { date, source } }
 }
 
 let backgroundLoadRequest = 0
@@ -164,8 +188,10 @@ watch(
 
     if (!source) return
 
-    const url = customBackgroundURL.value
-    const cachedStatus = getCachedBackgroundLoadStatus(url)
+    const raw = customBackgroundURL.value
+    const cacheable = isCacheableBackground(raw)
+    const cachedStatus = cacheable ? getCachedBackgroundLoadStatus(raw, source) : undefined
+
     if (cachedStatus !== undefined) {
       backgroundImageLoaded.value = cachedStatus
       return
@@ -173,10 +199,10 @@ watch(
 
     const image = new Image()
     image.onload = () => {
-      if (request === backgroundLoadRequest) {
-        backgroundImageLoaded.value = true
-        cacheBackgroundLoadStatus(url)
-      }
+      if (request !== backgroundLoadRequest) return
+
+      backgroundImageLoaded.value = true
+      if (cacheable) cacheBackgroundLoadStatus(raw, source)
     }
     image.onerror = () => {
       if (request === backgroundLoadRequest) {
@@ -188,12 +214,20 @@ watch(
   { immediate: true },
 )
 
+const escapeCssString = (value: string) =>
+  value
+    .replace(/\\/g, '\\\\')
+    .replace(/"/g, '\\"')
+    .replace(/[\u0000-\u001f\u007f]/g, (char) => {
+      return '\\' + char.charCodeAt(0).toString(16) + ' '
+    })
+
 export const backgroundImage = computed(() => {
   if (!backgroundImageLoaded.value) {
     return ''
   }
 
-  return `background-image: url('${backgroundImageSource.value}');`
+  return 'background-image: url("' + escapeCssString(backgroundImageSource.value) + '");'
 })
 
 export interface ConnectionHistoryData {

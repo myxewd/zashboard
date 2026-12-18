@@ -1,3 +1,4 @@
+import { getRuntimeStorage } from '@/assembly/runtime/storage'
 import { useStorage } from '@/composables/use-storage'
 import { DEFAULT_SETTINGS_MENU_ORDER } from '@/config/settings-items'
 import {
@@ -36,13 +37,14 @@ const migrateLegacyStorageKey = (legacyKey: string, nextKey: string) => {
     return
   }
 
-  const legacyValue = localStorage.getItem(legacyKey)
-  const nextValue = localStorage.getItem(nextKey)
+  const storage = getRuntimeStorage()
+  const legacyValue = storage.getItem(legacyKey)
+  const nextValue = storage.getItem(nextKey)
 
   if (legacyValue !== null && nextValue === null) {
-    localStorage.setItem(nextKey, legacyValue)
+    storage.setItem(nextKey, legacyValue)
   }
-  localStorage.removeItem(legacyKey)
+  storage.removeItem(legacyKey)
 }
 
 migrateLegacyStorageKey('config/show-seleted-for-now-node', 'config/show-selected-for-now-node')
@@ -57,24 +59,25 @@ const migrateLegacyConnectionDisplayStyle = () => {
     return
   }
 
+  const storage = getRuntimeStorage()
   const nextKey = 'config/connection-display-style'
-  const nextValue = localStorage.getItem(nextKey)
+  const nextValue = storage.getItem(nextKey)
   const legacyKey = 'config/use-connection-card'
 
   if (nextValue !== null) {
     return
   }
 
-  const legacyValue = localStorage.getItem(legacyKey)
+  const legacyValue = storage.getItem(legacyKey)
 
   if (legacyValue === 'true' || legacyValue === 'false') {
-    localStorage.setItem(
+    storage.setItem(
       nextKey,
       legacyValue === 'true' ? CONNECTION_DISPLAY_STYLE.CARD : CONNECTION_DISPLAY_STYLE.TABLE,
     )
   }
 
-  localStorage.removeItem(legacyKey)
+  storage.removeItem(legacyKey)
 }
 
 migrateLegacyConnectionDisplayStyle()
@@ -84,30 +87,31 @@ const migrateIPAPISettings = () => {
     return
   }
 
-  const globalAPI = localStorage.getItem('config/geoip-info-api')
+  const storage = getRuntimeStorage()
+  const globalAPI = storage.getItem('config/geoip-info-api')
   const secondaryKey = 'config/ip-check-secondary-api'
 
   if (
-    localStorage.getItem(secondaryKey) === null &&
+    storage.getItem(secondaryKey) === null &&
     globalAPI !== IP_INFO_API.IPIP &&
     Object.values(IP_INFO_API).includes(globalAPI as IP_INFO_API)
   ) {
-    localStorage.setItem(secondaryKey, globalAPI as string)
+    storage.setItem(secondaryKey, globalAPI as string)
   }
 
   const legacyEarthKey = 'config/earth-origin-source'
   const earthKey = 'config/earth-ip-info-api'
-  const legacyEarthSource = localStorage.getItem(legacyEarthKey)
+  const legacyEarthSource = storage.getItem(legacyEarthKey)
 
-  if (localStorage.getItem(earthKey) === null) {
+  if (storage.getItem(earthKey) === null) {
     if (legacyEarthSource === 'china') {
-      localStorage.setItem(earthKey, IP_INFO_API.IPIP)
+      storage.setItem(earthKey, IP_INFO_API.IPIP)
     } else if (legacyEarthSource === 'global') {
-      localStorage.setItem(earthKey, IP_INFO_API.IPSB)
+      storage.setItem(earthKey, IP_INFO_API.IPSB)
     }
   }
 
-  localStorage.removeItem(legacyEarthKey)
+  storage.removeItem(legacyEarthKey)
 }
 
 migrateIPAPISettings()

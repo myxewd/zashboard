@@ -1,3 +1,4 @@
+import { isRemoteMode, setRemoteError } from '@/assembly/runtime/state'
 import DaeLogo from '@/assets/images/dae.jpg'
 import HonkLogo from '@/assets/images/honk.svg'
 import MetacubexLogo from '@/assets/images/metacubex.jpg'
@@ -7,6 +8,7 @@ import { getRequestErrorMessage } from '@/helper/request-error'
 import { autoUpgradeCore, autoUpgradeDashboard, checkUpgradeCore } from '@/store/settings'
 import { activeBackend } from '@/store/setup'
 import type { Backend } from '@/types'
+import axios from 'axios'
 import { computed, nextTick, ref } from 'vue'
 import { can, core, Core, resetCore } from './backend'
 import { fetchCapabilities, resetCapabilities } from './capabilities'
@@ -77,6 +79,9 @@ const probeBackendVersion = async (backend: Backend) => {
   try {
     versionString = await driver().system.fetchVersion()
   } catch (e) {
+    if (isRemoteMode.value && axios.isAxiosError(e) && !e.response) {
+      setRemoteError({ kind: 'network', code: 'zashd_unreachable' })
+    }
     if (activeBackend.value?.uuid === backend.uuid) {
       backendProbe.value = {
         uuid: backend.uuid,

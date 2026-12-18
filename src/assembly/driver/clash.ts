@@ -157,7 +157,13 @@ export const clashDriver: Driver = {
 
   system: {
     probe: (backend, timeout, signal) => probeClashChannel(backend, timeout, signal),
-    fetchVersion: async () => (await fetchClashVersion()).data?.version || '',
+    fetchVersion: async () => {
+      const version = (await fetchClashVersion()).data?.version
+      if (typeof version !== 'string' || version.length === 0) {
+        throw new Error('Invalid Clash API version response')
+      }
+      return version
+    },
     upgradeCore: (channel) => done(upgradeCoreAPI(channel)),
     restartCore: () => done(restartCoreAPI()),
     upgradeUI: () => done(upgradeUIAPI()),

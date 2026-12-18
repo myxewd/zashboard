@@ -8,6 +8,7 @@ import {
 } from '@/assembly/config'
 import { fetchProxies, flushSmartGroupWeights, hasSmartGroup } from '@/assembly/proxies'
 import { fetchRules } from '@/assembly/rules'
+import { mihomoWritable } from '@/assembly/runtime/state'
 import { restartCore } from '@/assembly/version'
 import { BACKEND_ITEM_KEYS } from '@/config/settings-items'
 import { showConfirmDialog } from '@/helper/confirm-dialog'
@@ -90,6 +91,8 @@ const runOnce = async (
 
 export const backendActions = computed<BackendAction[]>(() => {
   if (!activeBackend.value) return []
+  // Reader role (URL mode): no mihomo mutations at all.
+  if (!mihomoWritable.value) return []
 
   const actions: BackendAction[] = []
 

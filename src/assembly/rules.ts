@@ -1,3 +1,4 @@
+import { mihomoWritable, pushRuntimeNotice } from '@/assembly/runtime/state'
 import type { Rule, RuleProvider } from '@/types'
 import { ref } from 'vue'
 import { driver } from './driver'
@@ -12,7 +13,18 @@ export const fetchRules = async () => {
   ruleProviderList.value = payload.providers
 }
 
-export const toggleRuleDisabled = (rule: Rule, disabled: boolean) =>
-  driver().rules.toggleDisabled(rule, disabled)
+export const toggleRuleDisabled = (rule: Rule, disabled: boolean) => {
+  if (!mihomoWritable.value) {
+    pushRuntimeNotice('readOnlyActionDenied', { type: 'alert-warning' })
+    return Promise.resolve()
+  }
+  return driver().rules.toggleDisabled(rule, disabled)
+}
 
-export const updateRuleProvider = (name: string) => driver().rules.updateProvider(name)
+export const updateRuleProvider = (name: string) => {
+  if (!mihomoWritable.value) {
+    pushRuntimeNotice('readOnlyActionDenied', { type: 'alert-warning' })
+    return Promise.resolve()
+  }
+  return driver().rules.updateProvider(name)
+}

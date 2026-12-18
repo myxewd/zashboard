@@ -38,6 +38,7 @@
       />
     </div>
     <button
+      v-if="configWritable"
       class="btn btn-ghost btn-sm shrink-0"
       @click="folderManagerOpen = !folderManagerOpen"
       :title="$t('folder_manage')"
@@ -48,6 +49,7 @@
 </template>
 
 <script setup lang="ts">
+import { configWritable } from '@/assembly/runtime/state'
 import { ctrlsBottom } from '@/helper/padding-views'
 import { proxyGroupList } from '@/assembly/proxies'
 import {

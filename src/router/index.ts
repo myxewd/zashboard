@@ -1,3 +1,4 @@
+import { isRemoteMode, remoteConfigured } from '@/assembly/runtime/state'
 import { ROUTE_NAME } from '@/constant'
 import { resolvePageTransition } from '@/helper/page-transition'
 import { getLabelFromBackend } from '@/helper/utils'
@@ -82,8 +83,21 @@ const setTitleByName = (name: string | symbol | undefined) => {
 router.beforeEach((to, from) => {
   resolvePageTransition(to, from)
 
+  if (isRemoteMode.value) {
+    // URL mode: SetupPage is only reachable while zashd has no backends configured;
+    // once configured, all edits happen in-panel and /setup is blocked.
+    if (to.name === ROUTE_NAME.setup) {
+      if (remoteConfigured.value) return { name: ROUTE_NAME.proxies }
+      return
+    }
+    if (!remoteConfigured.value) {
+      return { name: ROUTE_NAME.setup, query: to.query }
+    }
+    return
+  }
+
   if (!activeBackend.value && to.name !== ROUTE_NAME.setup) {
-    router.push({ name: ROUTE_NAME.setup, query: to.query })
+    return { name: ROUTE_NAME.setup, query: to.query }
   }
 })
 

@@ -1,3 +1,13 @@
+import { handleForbiddenError, redirectToLogin } from '@/assembly/runtime/auth'
+import {
+  handleRemoteProxyFailure,
+  handleRemoteWsClose,
+  isFatalWsCloseCode,
+  noteRemoteProxySuccess,
+  revalidateRemoteConnection,
+} from '@/assembly/runtime/remote'
+import { apiBase, isRemoteMode, remoteClashBase, setRemoteError } from '@/assembly/runtime/state'
+import { ZashdError, probeClashVersionRequest } from '@/assembly/runtime/zashd-client'
 import type { ProbeResult } from '@/helper/connectivity'
 import { getUrlFromBackend } from '@/helper/utils'
 import { activeBackend } from '@/store/setup'
@@ -126,11 +136,28 @@ export const queryDNSAPI = (params: { name: string; type: string }) => {
   })
 }
 
-export const createClashWebSocket = <T>(url: string, searchParams?: Record<string, string>) => {
-  const backend = activeBackend.value!
-  const resurl = new URL(`${getUrlFromBackend(backend).replace('http', 'ws')}/${url}`)
+let lastWsRevalidateAt = 0
 
-  resurl.searchParams.append('token', backend.password || '')
+const scheduleWsRevalidate = () => {
+  const now = Date.now()
+  if (now - lastWsRevalidateAt < 3000) return
+  lastWsRevalidateAt = now
+  void revalidateRemoteConnection()
+}
+
+export const createClashWebSocket = <T>(url: string, searchParams?: Record<string, string>) => {
+  const remote = isRemoteMode.value
+  const backend = activeBackend.value
+  const base = remote
+    ? (remoteClashBase.value ?? getUrlFromBackend({ protocol: 'http', host: '', port: '' }))
+    : getUrlFromBackend(backend!)
+  const wsBase = remote ? base.replace(/^http/, 'ws') : base.replace('http', 'ws')
+  const resurl = new URL(`${wsBase}/${url}`)
+
+  // URL mode: zashd injects the mihomo token server-side and strips ?token=; never send one.
+  if (!remote) {
+    resurl.searchParams.append('token', backend?.password || '')
+  }
 
   if (searchParams) {
     Object.entries(searchParams).forEach(([key, value]) => {
@@ -139,7 +166,30 @@ export const createClashWebSocket = <T>(url: string, searchParams?: Record<strin
   }
 
   const data = shallowRef<T>()
-  const websocket = new ReconnectingWebSocket(resurl.toString())
+  const websocket = new ReconnectingWebSocket(
+    resurl.toString(),
+    undefined,
+    remote ? { reconnectInterval: 1000, maxReconnectInterval: 15000 } : undefined,
+  )
+
+  if (remote) {
+    websocket.addEventListener('connecting', (event) => {
+      const code = event.code ?? 0
+      if (!isFatalWsCloseCode(code)) return
+
+      // Fatal close codes (session expired / mihomo proxy unavailable): stop the
+      // ReconnectingWebSocket loop and revalidate through the zashd control plane.
+      websocket.maxReconnectAttempts = -1
+      websocket.close()
+      handleRemoteWsClose(code, event.reason)
+    })
+
+    websocket.addEventListener('error', () => {
+      // Browser WS API hides the handshake HTTP status (401/503 denials surface as a
+      // generic error/1006 close). Probe the control plane instead of blindly retrying.
+      scheduleWsRevalidate()
+    })
+  }
 
   const close = () => {
     websocket.close()
@@ -157,11 +207,109 @@ export const createClashWebSocket = <T>(url: string, searchParams?: Record<strin
   }
 }
 
+const probeRemoteClashChannel = async (
+  timeout: number,
+  signal?: AbortSignal,
+): Promise<ProbeResult> => {
+  const target = apiBase.value
+  const startAt = Date.now()
+  const latency = () => Date.now() - startAt
+
+  if (!target) {
+    return { ok: false, latency: 0, kind: 'network', message: 'No remote API base configured' }
+  }
+
+  try {
+    await probeClashVersionRequest(target, { timeoutMs: timeout, signal })
+    clearRemoteErrorQuietly()
+    return { ok: true, latency: latency() }
+  } catch (error) {
+    if (error instanceof ZashdError) {
+      if (error.status === 401) {
+        const redirected = redirectToLogin({ target, returnTo: window.location.href })
+        if (!redirected) {
+          setRemoteError({ kind: 'auth', code: 'unauthenticated', status: 401 })
+        }
+        return {
+          ok: false,
+          latency: latency(),
+          kind: 'unauthorized',
+          message: 'HTTP 401',
+          status: 401,
+          code: 'unauthenticated',
+        }
+      }
+      if (error.status === 403) {
+        await handleForbiddenError(error, target)
+        return {
+          ok: false,
+          latency: latency(),
+          kind: 'forbidden',
+          message: error.message,
+          status: 403,
+          code: error.code,
+        }
+      }
+      if (error.status === 502 || error.status === 503 || error.status === 504) {
+        await handleRemoteProxyFailure(error.status, error.body)
+        return {
+          ok: false,
+          latency: latency(),
+          kind: 'unavailable',
+          message: error.message,
+          status: error.status,
+          code: error.code,
+        }
+      }
+      if (error.code === 'network_error' || error.status === 0) {
+        if (signal?.aborted) {
+          return { ok: false, latency: latency(), kind: 'timeout', message: 'Probe aborted' }
+        }
+        setRemoteError({ kind: 'network', code: 'zashd_unreachable', message: error.message })
+        return { ok: false, latency: latency(), kind: 'network', message: error.message }
+      }
+      if (error.code === 'invalid_version' || error.code === 'invalid_response') {
+        return {
+          ok: false,
+          latency: latency(),
+          kind: 'http',
+          message: 'Invalid Clash API version response',
+          status: error.status,
+          code: error.code,
+        }
+      }
+      return {
+        ok: false,
+        latency: latency(),
+        kind: 'http',
+        message: error.message,
+        status: error.status,
+        code: error.code,
+      }
+    }
+    return {
+      ok: false,
+      latency: latency(),
+      kind: 'network',
+      message: error instanceof Error ? error.message : String(error),
+    }
+  }
+}
+
+// Avoid importing extra state helpers solely for clearing the overlay here.
+const clearRemoteErrorQuietly = () => {
+  noteRemoteProxySuccess()
+}
+
 export const probeClashChannel = async (
   backend: Backend,
   timeout: number,
   signal?: AbortSignal,
 ): Promise<ProbeResult> => {
+  if (isRemoteMode.value) {
+    return probeRemoteClashChannel(timeout, signal)
+  }
+
   const controller = new AbortController()
   const timeoutId = setTimeout(() => controller.abort(), timeout)
   const onAbort = () => controller.abort()

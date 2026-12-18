@@ -1,4 +1,5 @@
 import { getConnectionGeoIPInfoSync } from '@/api/connection-geoip'
+import { mihomoWritable, pushRuntimeNotice } from '@/assembly/runtime/state'
 import { CONNECTIONS_TABLE_ACCESSOR_KEY, PROXY_CHAIN_DIRECTION } from '@/constant'
 import { getIPLabelFromMap } from '@/helper/source-ip'
 import { fromNow, prettyBytesHelper } from '@/helper/utils'
@@ -25,12 +26,33 @@ export const isPaused = ref(false)
 
 export const connectionAccessor = (): ConnectionAccessor => driver().connections.accessor
 
-export const disconnectById = (id: string) => driver().connections.disconnect(id)
+const denyReadOnly = () => {
+  pushRuntimeNotice('readOnlyActionDenied', { type: 'alert-warning' })
+}
 
-export const disconnectAll = (filter?: ConnectionsFilter) =>
-  driver().connections.disconnectAll(filter)
+export const disconnectById = (id: string) => {
+  if (!mihomoWritable.value) {
+    denyReadOnly()
+    return Promise.resolve()
+  }
+  return driver().connections.disconnect(id)
+}
 
-export const blockConnectionById = (id: string) => driver().connections.block(id)
+export const disconnectAll = (filter?: ConnectionsFilter) => {
+  if (!mihomoWritable.value) {
+    denyReadOnly()
+    return Promise.resolve()
+  }
+  return driver().connections.disconnectAll(filter)
+}
+
+export const blockConnectionById = (id: string) => {
+  if (!mihomoWritable.value) {
+    denyReadOnly()
+    return Promise.resolve()
+  }
+  return driver().connections.block(id)
+}
 
 let cancel: (() => void) | undefined
 

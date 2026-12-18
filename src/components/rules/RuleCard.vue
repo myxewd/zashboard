@@ -48,8 +48,10 @@
               twMerge(
                 'btn btn-circle btn-ghost btn-xs -mt-[2px] ml-1',
                 isUpdating ? 'animate-spin' : '',
+                !mihomoWritable && 'pointer-events-none opacity-30',
               )
             "
+            :disabled="!mihomoWritable"
             @click.stop="updateRuleProviderClickHandler"
           >
             <ArrowPathIcon class="h-3.5 w-3.5 opacity-60" />
@@ -65,8 +67,9 @@
           <input
             v-if="rule.uuid || rule.extra"
             type="checkbox"
-            class="toggle"
+            class="toggle disabled:cursor-not-allowed disabled:opacity-40"
             :checked="!isDisabled"
+            :disabled="!mihomoWritable"
             @change="toggleRuleDisabledHandler"
             @click.stop
           />
@@ -112,6 +115,7 @@ import {
 } from '@/helper/rules'
 import { notifyRequestError } from '@/helper/request-error'
 import { useTooltip } from '@/composables/use-tooltip'
+import { mihomoWritable } from '@/assembly/runtime/state'
 import { proxyGroupList } from '@/assembly/proxies'
 import { fetchRules, updateRuleProvider } from '@/assembly/rules'
 import { displayLatencyInRule, displayNowNodeInRule } from '@/store/settings'

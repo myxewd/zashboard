@@ -399,6 +399,7 @@ export enum SETTINGS_MENU_KEY {
   proxies = 'proxySettings',
   connections = 'connectionSettings',
   overview = 'overviewSettings',
+  account = 'accountSettings',
 }
 
 export enum OVERVIEW_CARD {
