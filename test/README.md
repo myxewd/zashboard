@@ -98,6 +98,19 @@ pnpm test:setup
 
 每个场景通过后打印一行 `✓`；断言失败时以非零退出码结束。
 
+## 壳层布局：`pnpm test:layout`
+
+构建后运行，检查启动覆盖层和挂载后的应用壳层都没有偏离视口（桌面 1440×900、手机 390×844）：
+
+```bash
+pnpm build
+pnpm test:layout
+```
+
+- 启动中的加载 / 错误覆盖层是固定在视口上的临时节点，不能把样式写到 Vue 挂载点 `#app` 上；
+- 挂载后 `#app` 与 `#app-content` 从 (0, 0) 铺满视口，启动节点已被移除，`#app` 不残留内联样式；
+- 非法 `manifest.json` 进入错误态时覆盖层仍铺满视口，错误卡片保持在视口内。
+
 ## 延迟测速回归：`pnpm test:latency` 与 `pnpm test:latency:dae`
 
 构建后运行（Windows 上找不到 Chrome 时设 `CHROME_BIN`），失败时退出码非 0：
@@ -135,6 +148,7 @@ test/
   group-latency-repro.mjs  Clash 测速回归
   dae-group-latency-repro.mjs  dae 测速回归
   collapse.mjs       折叠动画时序回归
+  layout.mjs         壳层布局回归
   setup.mjs          设置页登录与自动连接回归
   mock-server.mjs    假的 mihomo 后端(也可单独跑)
   lib/

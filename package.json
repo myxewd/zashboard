@@ -21,6 +21,7 @@
     "test:bench": "node test/bench.mjs",
     "test:latency": "node test/group-latency-repro.mjs",
     "test:latency:dae": "node test/dae-group-latency-repro.mjs",
+    "test:layout": "node test/layout.mjs",
     "test:mock": "node test/mock-server.mjs",
     "test:setup": "node test/setup.mjs",
     "test:verify": "node test/verify.mjs",

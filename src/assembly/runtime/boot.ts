@@ -83,28 +83,41 @@ const ensureBootRoot = (): HTMLElement | null => {
   return document.getElementById('app')
 }
 
-const applyBootRootStyle = (root: HTMLElement) => {
-  root.style.minHeight = '100dvh'
-  root.style.display = 'flex'
-  root.style.alignItems = 'center'
-  root.style.justifyContent = 'center'
-  root.style.padding = '24px'
-  root.style.background = '#111827'
-  root.style.color = '#f9fafb'
-  root.style.fontFamily = 'system-ui, -apple-system, Segoe UI, sans-serif'
+// Render boot UI in a fixed overlay instead of styling #app itself. Inline styles placed on
+// the Vue mount host outlive the boot phase and become part of the app shell (flex centering,
+// padding and the dark backdrop), which shrinks #app-content and leaves a border around it.
+// A child overlay is removed automatically when Vue mounts into #app.
+const createBootViewport = (root: HTMLElement): HTMLElement => {
+  root.replaceChildren()
+  const viewport = document.createElement('div')
+  viewport.dataset.bootViewport = 'true'
+  viewport.style.cssText = [
+    'position: fixed',
+    'inset: 0',
+    'z-index: 2147483646',
+    'box-sizing: border-box',
+    'display: flex',
+    'padding: 24px',
+    'overflow: auto',
+    'background: #111827',
+    'color: #f9fafb',
+    "font-family: system-ui, -apple-system, 'Segoe UI', sans-serif",
+  ].join(';')
+  root.append(viewport)
+  return viewport
 }
 
 const renderBootLoading = (message = bootText('loading')) => {
   const root = ensureBootRoot()
   if (!root) return
-  applyBootRootStyle(root)
-  root.replaceChildren()
+  const viewport = createBootViewport(root)
 
   const box = document.createElement('div')
   box.style.display = 'flex'
   box.style.flexDirection = 'column'
   box.style.alignItems = 'center'
   box.style.gap = '12px'
+  box.style.margin = 'auto'
   box.style.textAlign = 'center'
   box.dataset.bootState = 'loading'
 
@@ -125,7 +138,7 @@ const renderBootLoading = (message = bootText('loading')) => {
   text.style.margin = '0'
 
   box.append(spinner, text)
-  root.append(style, box)
+  viewport.append(style, box)
 }
 
 const renderBootRedirecting = () => {
@@ -142,13 +155,13 @@ const renderBootError = (options: {
 }) => {
   const root = ensureBootRoot()
   if (!root) return
-  applyBootRootStyle(root)
-  root.replaceChildren()
+  const viewport = createBootViewport(root)
 
   const card = document.createElement('div')
   card.dataset.bootState = 'error'
   card.style.maxWidth = '520px'
   card.style.width = '100%'
+  card.style.margin = 'auto'
   card.style.background = '#1f2937'
   card.style.border = '1px solid rgba(255,255,255,.12)'
   card.style.borderRadius = '16px'
@@ -222,7 +235,7 @@ const renderBootError = (options: {
   if (options.detail) card.append(detail)
   if (options.code) card.append(code)
   if (actions.childElementCount) card.append(actions)
-  root.append(card)
+  viewport.append(card)
 }
 
 export const renderBootFailure = (error: unknown) => {
