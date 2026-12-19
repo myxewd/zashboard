@@ -169,7 +169,17 @@ export const createClashWebSocket = <T>(url: string, searchParams?: Record<strin
   const websocket = new ReconnectingWebSocket(
     resurl.toString(),
     undefined,
-    remote ? { reconnectInterval: 1000, maxReconnectInterval: 15000 } : undefined,
+    remote
+      ? {
+          // zashd only accepts the browser socket after its upstream mihomo WS
+          // handshake succeeds (bounded by proxy.ws-open-timeout-seconds, default 10s).
+          // The library default of 2s aborts slow-but-valid handshakes and caused a
+          // reconnect/revalidate loop in URL mode.
+          timeoutInterval: 15000,
+          reconnectInterval: 1000,
+          maxReconnectInterval: 15000,
+        }
+      : undefined,
   )
 
   if (remote) {

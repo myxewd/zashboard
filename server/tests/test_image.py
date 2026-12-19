@@ -1,11 +1,15 @@
-"""Image proxy tests: auth, URL policy, SSRF, content checks, caching and limits."""
+"""Image proxy tests: auth, URL policy, SSRF, private allowlist, content checks, caching and limits."""
 
 from __future__ import annotations
 
+import ipaddress
+
+import httpx
 import pytest
 
 from conftest import make_harness
 from fake_image import FakeImageServer, PNG
+from zashd.config import ConfigError
 
 
 @pytest.fixture
@@ -24,6 +28,14 @@ async def _login(h, groups=None):
 
 def _local(image_server, path: str) -> str:
     return f"{image_server.base_url}{path}"
+
+
+def _mock_image_transport(requests: list[httpx.Request]) -> httpx.MockTransport:
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(200, headers={"Content-Type": "image/png"}, content=PNG)
+
+    return httpx.MockTransport(handler)
 
 
 async def test_image_requires_session(harness):
@@ -87,6 +99,137 @@ async def test_image_ssrf_blocks_private_loopback_metadata_and_mapped(tmp_path, 
             assert r.status_code == 403, (url, r.status_code, r.text[:160])
             assert r.json()["error"]["code"] == "image_blocked"
         assert image_server.hits == {}
+
+
+async def test_image_private_cidr_allowlist_permits_matching_private_ip(tmp_path, fake_idp):
+    requests: list[httpx.Request] = []
+
+    async def resolver(host: str, port: int) -> list[str]:
+        assert host == "static.coxre.net"
+        return ["192.168.16.10"]
+
+    async with make_harness(
+        tmp_path,
+        fake_idp,
+        overrides={
+            "devmode": True,
+            "image-proxy": {
+                "mode": "allowlist",
+                "allowed-hosts": ["static.coxre.net"],
+                "allowed-private-cidrs": ["192.168.16.10/32"],
+            },
+        },
+        image_resolver=resolver,
+        image_transport=_mock_image_transport(requests),
+    ) as h:
+        await _login(h)
+        r = await h.request("GET", "/image", params={"url": "https://static.coxre.net/images/bg.png"})
+        assert r.status_code == 200, r.text
+        assert r.content == PNG
+        assert r.headers["content-type"] == "image/png"
+        assert len(requests) == 1
+        req = requests[0]
+        assert req.url.host == "192.168.16.10"
+        assert req.url.path == "/images/bg.png"
+        assert req.headers["host"] == "static.coxre.net"
+        assert req.extensions.get("sni_hostname") == "static.coxre.net"
+
+
+async def test_image_private_cidr_allowlist_keeps_unlisted_private_blocked(tmp_path, fake_idp):
+    requests: list[httpx.Request] = []
+    resolved = {
+        "static.coxre.net": ["192.168.16.10"],
+        "other.coxre.net": ["192.168.17.10"],
+        "loopback.coxre.net": ["127.0.0.1"],
+        "metadata.coxre.net": ["169.254.169.254"],
+        "public.coxre.net": ["93.184.216.34"],
+    }
+
+    async def resolver(host: str, port: int) -> list[str]:
+        return resolved[host]
+
+    async with make_harness(
+        tmp_path,
+        fake_idp,
+        overrides={
+            "devmode": True,
+            "image-proxy": {
+                "mode": "allowlist",
+                "allowed-hosts": ["*.coxre.net"],
+                "allowed-private-cidrs": ["192.168.16.0/24"],
+            },
+        },
+        image_resolver=resolver,
+        image_transport=_mock_image_transport(requests),
+    ) as h:
+        await _login(h)
+        for host in ("static.coxre.net", "public.coxre.net"):
+            r = await h.request("GET", "/image", params={"url": f"https://{host}/a.png"})
+            assert r.status_code == 200, (host, r.text)
+        for url in (
+            "https://other.coxre.net/a.png",
+            "https://loopback.coxre.net/a.png",
+            "https://metadata.coxre.net/a.png",
+            "https://evil.example.com/a.png",
+        ):
+            r = await h.request("GET", "/image", params={"url": url})
+            assert r.status_code == 403, (url, r.status_code, r.text[:160])
+            assert r.json()["error"]["code"] == "image_blocked"
+        assert len(requests) == 2
+
+
+async def test_image_private_cidr_allowlist_handles_ipv4_mapped_ipv6(tmp_path, fake_idp):
+    requests: list[httpx.Request] = []
+    resolved = {
+        "mapped.coxre.net": ["::ffff:192.168.16.10"],
+        "mapped-unlisted.coxre.net": ["::ffff:192.168.16.11"],
+        "mapped-net.coxre.net": ["::ffff:10.20.30.40"],
+        "v6.coxre.net": ["fd00::1"],
+    }
+
+    async def resolver(host: str, port: int) -> list[str]:
+        return resolved[host]
+
+    async with make_harness(
+        tmp_path,
+        fake_idp,
+        overrides={
+            "devmode": True,
+            "image-proxy": {
+                "mode": "allowlist",
+                "allowed-hosts": ["*.coxre.net"],
+                "allowed-private-cidrs": ["192.168.16.10/32", "10.20.30.0/24", "fd00::/8"],
+            },
+        },
+        image_resolver=resolver,
+        image_transport=_mock_image_transport(requests),
+    ) as h:
+        await _login(h)
+        for host in ("mapped.coxre.net", "mapped-net.coxre.net", "v6.coxre.net"):
+            r = await h.request("GET", "/image", params={"url": f"https://{host}/a.png"})
+            assert r.status_code == 200, (host, r.text)
+        blocked = await h.request("GET", "/image", params={"url": "https://mapped-unlisted.coxre.net/a.png"})
+        assert blocked.status_code == 403, blocked.text
+        assert blocked.json()["error"]["code"] == "image_blocked"
+        assert len(requests) == 3
+        mapped_req = requests[0]
+        assert ipaddress.ip_address(mapped_req.url.host).ipv4_mapped == ipaddress.ip_address("192.168.16.10")
+        assert mapped_req.headers["host"] == "mapped.coxre.net"
+        assert mapped_req.extensions.get("sni_hostname") == "mapped.coxre.net"
+
+
+async def test_image_private_cidr_requires_allowlist_mode(tmp_path, fake_idp):
+    with pytest.raises(ConfigError) as exc:
+        async with make_harness(
+            tmp_path,
+            fake_idp,
+            overrides={
+                "devmode": True,
+                "image-proxy": {"allowed-private-cidrs": ["192.168.16.10/32"]},
+            },
+        ):
+            pass
+    assert "allowed-private-cidrs" in str(exc.value)
 
 
 async def test_image_dns_failure_fails_closed(tmp_path, fake_idp):

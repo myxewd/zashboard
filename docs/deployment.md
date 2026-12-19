@@ -136,6 +136,17 @@ migration job, set ZASHD_RUN_MIGRATIONS=0 and run the same image with the migrat
   and configure TLS) or in a front proxy; then use https://<host>/api as truth/public-url so
   the __Secure- session cookie works. Caddy's reverse_proxy passes WebSocket upgrades; keep
   flush_interval -1 and do not enable response buffering for /api/*.
+- Non-Caddy fronts (Nginx / OpenResty / Nginx Proxy Manager): `/api/clash/logs`,
+  `/api/clash/traffic`, `/api/clash/memory` and `/api/clash/connections` are WebSocket
+  upgrades. The `/api/` location that proxies to zashd must set `proxy_http_version 1.1`,
+  `proxy_set_header Upgrade $http_upgrade` and `proxy_set_header Connection $http_connection`.
+  In NPM enable **Websockets Support** on the proxy host, and make sure any custom `/api/`
+  location does not shadow the generated location without those headers. Otherwise the upgrade
+  is downgraded to plain HTTP: mihomo's streaming endpoints hang and zashd eventually returns
+  504, while the browser reconnect loop triggers error overlays. zashd accepts the browser
+  socket only after its upstream mihomo WS handshake succeeds (`proxy.ws-open-timeout-seconds`,
+  default 10s); the frontend allows 15s per browser handshake, so keep the upstream timeout
+  below that.
 - If you change the external API prefix (e.g. /backend instead of /api), update the
   handle_path /api/* and handle /api matchers in Caddyfile and the manifest truth; the
   Service Worker fallback does not depend on the API path.
@@ -162,7 +173,12 @@ for API/manifest responses.
 - Users who installed an older Service Worker may still have /api/auth/login and other API
   navigations intercepted by the old SW until the new SW takes over (one refresh/reload, or
   an update prompt). Mention this in release notes; if login misbehaves after upgrading,
-  refresh once.
+  refresh once. Front proxies that cache static assets should serve `/sw.js` with
+  `Cache-Control: no-cache` or purge the cache for it on deploy; NPM caches generic `.js`
+  assets for 30 minutes, which delays SW updates.
+- Production `manifest.json` is site-specific (e.g. `{"truth":"https://<host>/api"}`). The
+  repo's `public/manifest.json` is `{"truth":"browser"}` for standalone/browser use; do not
+  let a frontend `dist` sync overwrite the production file.
 - If the UI is served under a subpath such as /ui/, change navigateFallbackAllowlist in
   vite.config.ts to [/^\/ui\/(?:index\.html)?$/] (the manifest is still at the origin root,
   see the design doc).

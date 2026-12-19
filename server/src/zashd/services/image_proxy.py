@@ -144,6 +144,9 @@ class ImageProxy:
         self.app_config = config
         self.config = config.image_proxy
         self.allow_private_hosts = allow_private_hosts
+        self._allowed_private_networks = tuple(
+            ipaddress.ip_network(cidr, strict=False) for cidr in self.config.allowed_private_cidrs
+        )
         self._resolver = resolver or self._default_resolve
         self._client = httpx.AsyncClient(
             transport=transport,
@@ -248,6 +251,15 @@ class ImageProxy:
         query = parts.query
         return url, scheme, host_ascii, port, path + ("?" + query if query else "")
 
+    def _is_allowed_private_ip(self, ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+        if not self._allowed_private_networks:
+            return False
+        # Match IPv4-mapped IPv6 destinations against IPv4 networks using the
+        # same unmapping as is_blocked_ip().
+        if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+            ip = ip.ipv4_mapped
+        return any(ip.version == network.version and ip in network for network in self._allowed_private_networks)
+
     async def _resolve_and_validate(self, host: str, port: int) -> list[str]:
         try:
             addresses = await self._resolver(host, port)
@@ -264,7 +276,7 @@ class ImageProxy:
                 ip = ipaddress.ip_address(addr)
             except ValueError:
                 continue
-            if not self.allow_private_hosts and is_blocked_ip(ip):
+            if not self.allow_private_hosts and is_blocked_ip(ip) and not self._is_allowed_private_ip(ip):
                 raise ImageProxyError(403, "image_blocked", "Image host resolves to a blocked address")
             validated.append(str(ip))
         if not validated:

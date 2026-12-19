@@ -26,6 +26,7 @@
 7. **URL 模式无 per-user 配置/无 dae 驱动**：单一全局配置，writer+devmode 可改；dae 后端在 URL 模式标记为不支持、不可激活、可由可写用户删除或切换。
 8. **浏览器同步目标**：默认同源 `/api`，可在同步对话框或“账户”设置中修改并只保存在本地；同步快照只包含 `config/*`、后端实例（显式含密码）和 activeUuid，不包含缓存、dae 临时 token、连接历史、浏览器本地图片。
 9. **目标浏览器**：浏览器模式保留原行为（含 URL 参数/同源/127.0.0.1 自动连接与原有设置导入/同步）；URL 模式忽略这些浏览器入口。
+10. **图片代理私有地址显式白名单**：默认仍拒绝私有/环回/链路本地/元数据等地址；新增 `image-proxy.allowed-private-cidrs`（默认空，仅 `mode=allowlist` 时允许非空，CIDR 字符串/裸 IP，拒绝 `/0`），只放行显式列出的目标网段（IPv4-mapped IPv6 按 IPv4 匹配），不放宽 `allowed-hosts`、其他 SSRF 检查、内容类型与大小限制。用于允许经 split-horizon DNS 解析到内网地址的图片域名（如 `static.coxre.net -> 192.168.16.10`）。
 
 ## 3. 验证记录
 
@@ -37,7 +38,7 @@
   - `node test/verify.mjs`：14/14 通过；
   - `node test/collapse.mjs`：9/9 通过；
   - 既有组延迟/单节点延迟修复仍由对应脚本覆盖（本次未改动延迟语义）。
-- 后端（`cd server && .venv312\Scripts\python.exe -m pytest -q`）：**99 passed, 0 failed**（约 4 分 40 秒；2 条依赖弃用 warning），覆盖配置校验（10）、Keycloak 登录/回调/角色/冲突/登出（32）、配置 API 的 If-Match/密码语义（18）、mihomo HTTP 代理（14）、WebSocket 代理（8）、图片代理 SSRF/内容/缓存（14）、迁移（1）与健康检查（2）。测试使用 SQLite 与本地假 Keycloak / 假 mihomo / 假图片服务，不依赖 Docker 或外网。
+- 后端（`cd server && .venv312\Scripts\python.exe -m pytest -q`）：**104 passed, 0 failed**（约 4 分钟；2 条依赖弃用 warning），覆盖配置校验（11）、Keycloak 登录/回调/角色/冲突/登出（32）、配置 API 的 If-Match/密码语义（18）、mihomo HTTP 代理（14）、WebSocket 代理（8）、图片代理 SSRF/内容/缓存与私有 CIDR 白名单（18）、迁移（1）与健康检查（2）。测试使用 SQLite 与本地假 Keycloak / 假 mihomo / 假图片服务，不依赖 Docker 或外网。
 - Docker/Caddy：`docker compose config --quiet` 通过；Caddy v2.11.9 配置校验通过并做了路由烟测（镜像构建与真实容器未在本机执行，Docker daemon 不可用）。
 
 ### 3.2 手动 URL 模式联调（SQLite zashd + mock mihomo + 本地静态/API 代理）
@@ -65,7 +66,7 @@
 2. Keycloak：confidential client、标准授权码流程、关闭 Direct Access Grants；Valid Redirect URI 精确匹配 `public-url + /auth/callback`；给客户端的 ID token 增加 Group Membership mapper，claim `groups`、Full group path ON；`allowed-grp`/`readonly-grp` 填完整路径（如 `/evr/zashd-lab`），两列表不相交且至少一个非空。
 3. 初始化数据库：`entrypoint.sh` 与容器默认 `ZASHD_RUN_MIGRATIONS=1` 自动执行；需要分开跑时设为 `0`，并先 `python -m zashd.migrate --config config.yaml`（裸机入口见 `server/README.md` 的 Entrypoint 一节）。
 4. 站点根目录放 `manifest.json`：`{"truth":"browser"}` 或 `{"truth":"https://host/api"}`；切换后刷新页面（Service Worker 升级后旧版本可能缓存旧 manifest，发版时按 `docs/deployment.md` 处理）。
-5. 图片代理默认只允许公网 HTTPS、拒绝 SVG 和私有地址；如需内网图床/HTTP，请显式配置 `image-proxy.mode=allowlist`、`allowed-hosts`、`allow-http` 等，并理解相应 SSRF 风险。
+5. 图片代理默认只允许公网 HTTPS、拒绝 SVG 和私有地址；如需内网图床/HTTP，请显式配置 `image-proxy.mode=allowlist`、`allowed-hosts`、`allow-http` 等，并理解相应 SSRF 风险。若允许的图片域名经内网 DNS（split-horizon）解析到私有地址（如 `static.coxre.net -> 192.168.16.10`），在 `mode=allowlist` 下显式设置 `image-proxy.allowed-private-cidrs`（默认空，CIDR 字符串，裸 IP 按 `/32` 或 `/128`，拒绝 `/0`）；仅命中列表的目标 IP 放行（IPv4-mapped IPv6 按 IPv4 匹配），其余 SSRF/内容/大小检查保持不变。
 6. 备份 `zashd_config`（包含 mihomo token，按密钥管理）与数据库；`devmode` 只影响配置写入，生产建议默认关闭，需要改配置时临时开启。
 
 ## 5. 已知限制

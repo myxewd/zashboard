@@ -51,6 +51,7 @@ def test_minimal_defaults_and_derived_values():
     assert c.session.cookie_secure is True
     assert c.oidc_transaction_secret and len(c.oidc_transaction_secret) == 64
     assert c.image_proxy.mode == "public"
+    assert c.image_proxy.allowed_private_cidrs == []
     assert c.image_proxy.allow_svg is False
     assert c.image_proxy.cache_dir is None
     assert c.config.max_total_bytes == 2 * 1024 * 1024
@@ -192,6 +193,68 @@ def test_image_proxy_config_validation():
         config_from_dict(d)
 
 
+def test_image_proxy_allowed_private_cidrs_validation():
+    # Bare IPs become /32 or /128; host bits are masked; duplicates (including
+    # IPv4-mapped IPv6 forms) are removed; canonical networks are stored.
+    d = minimal_dict()
+    d["image-proxy"] = {
+        "mode": "allowlist",
+        "allowed-hosts": ["static.coxre.net"],
+        "allowed-private-cidrs": [
+            "192.168.16.10/32",
+            "192.168.16.10",
+            "192.168.16.10/24",
+            "10.0.0.0/8",
+            "fd00::/8",
+            "::ffff:192.168.16.10/128",
+        ],
+    }
+    c = config_from_dict(d)
+    assert c.image_proxy.allowed_private_cidrs == [
+        "192.168.16.10/32",
+        "192.168.16.0/24",
+        "10.0.0.0/8",
+        "fd00::/8",
+    ]
+    # Empty is valid in the default public mode.
+    d = minimal_dict()
+    d["image-proxy"] = {"mode": "public", "allowed-private-cidrs": []}
+    assert config_from_dict(d).image_proxy.allowed_private_cidrs == []
+    # Malformed entries, scope IDs and /0 prefixes (including mapped /96) are rejected.
+    for bad in (
+        "not-a-cidr",
+        "192.168.16.10/33",
+        "300.1.2.3/32",
+        "",
+        "   ",
+        "fd00::1%eth0",
+        "0.0.0.0/0",
+        "::/0",
+        "::ffff:0:0/96",
+        "192.168.16.10/32,bad",
+        "192.168.16.10/32",
+    ):
+        d = minimal_dict()
+        d["image-proxy"] = {
+            "mode": "allowlist",
+            "allowed-hosts": ["static.coxre.net"],
+            "allowed-private-cidrs": bad,
+        }
+        with pytest.raises(ConfigError):
+            config_from_dict(d)
+    # Non-empty allowed-private-cidrs is only valid in allowlist mode, which
+    # still requires a non-empty allowed-hosts list.
+    for image_cfg in (
+        {"allowed-private-cidrs": ["192.168.16.10/32"]},
+        {"mode": "public", "allowed-private-cidrs": ["192.168.16.10/32"]},
+        {"mode": "allowlist", "allowed-hosts": [], "allowed-private-cidrs": ["192.168.16.10/32"]},
+    ):
+        d = minimal_dict()
+        d["image-proxy"] = image_cfg
+        with pytest.raises(ConfigError):
+            config_from_dict(d)
+
+
 def test_misc_validation():
     d = minimal_dict()
     d["auth"]["oidc"]["pkce"] = False
@@ -294,3 +357,5 @@ def test_example_config_loads_with_expected_env(monkeypatch):
     assert c.auth.oidc.readonly_grp == ["/evr/zashd-lab-readonly"]
     assert c.oidc_transaction_cookie_name == "__Secure-zashd_oidc"
     assert c.image_proxy.cache_dir == "/var/cache/zashd/images"
+    assert c.image_proxy.mode == "public"
+    assert c.image_proxy.allowed_private_cidrs == []

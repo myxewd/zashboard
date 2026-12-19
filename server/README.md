@@ -117,6 +117,12 @@ See [`config.example.yaml`](config.example.yaml) for the full annotated shape. K
   `allowlist` (only `allowed-hosts`; exact host or `*.suffix`). `allow-http`, `allow-svg`,
   size/timeout/port/concurrency/rate limits and optional disk cache (`cache-dir`, `null` to
   disable) are configurable.
+- `image-proxy.allowed-private-cidrs` (default `[]`): explicit opt-in for destination IPs that
+  the SSRF checks normally block (private, loopback, link-local, CGNAT, metadata, reserved, ...).
+  Entries are CIDR strings (bare IP = `/32` or `/128`; canonicalized; malformed values and `/0`
+  prefixes rejected) and are only valid with `mode: allowlist`. A host must still match
+  `allowed-hosts`; only resolved IPs that match a listed network are unblocked, and all other
+  URL/SSRF/content/size checks remain in effect.
 - Changes to `devmode`, group lists and most non-secret settings require a restart (config is
   loaded once at startup). Session role is recomputed per request against the loaded lists.
 
@@ -241,7 +247,11 @@ general-purpose fetcher:
 - public mode blocks this service's own origins, resolves all A/AAAA records and rejects
   loopback, private, link-local, CGNAT, multicast, unspecified, reserved, metadata, IPv4-mapped
   and NAT64/6to4/Teredo/documentation ranges; DNS failures fail closed; `allowlist` mode only
-  permits `allowed-hosts` (exact or `*.suffix`) and still applies SSRF checks;
+  permits `allowed-hosts` (exact or `*.suffix`) and still applies SSRF checks. The only
+  exception is an explicit `allowed-private-cidrs` entry (valid only in `allowlist` mode):
+  a resolved destination IP matching one of those networks is permitted (IPv4-mapped IPv6
+  destinations are matched against the IPv4 networks), while unlisted blocked addresses are
+  still rejected and the host allowlist still applies;
 - redirects are never followed (3xx → 502); connections are pinned to the validated IP while
   preserving `Host` and TLS SNI; environment proxies are disabled; browser cookies/auth/Referer
   are never forwarded;
@@ -337,7 +347,8 @@ Coverage in this implementation:
 
 - `tests/test_config.py`: config loading/env expansion, group-list validation (disjoint,
   non-empty, no wildcards), origin/URL normalization, redirect/cookie-prefix rules, image
-  config validation, example config load with the documented env names.
+  config validation (including the private-CIDR allowlist), example config load with the
+  documented env names.
 - `tests/test_health.py`: `/healthz` and `/readyz` (including DB failure → 503).
 - `tests/test_migrations.py`: Alembic head on SQLite creates the production tables, row and
   index, and is idempotent.
@@ -361,7 +372,8 @@ Coverage in this implementation:
 - `tests/test_image.py`: auth, URL policy, SSRF private/loopback/metadata/IPv6/v4-mapped
   blocking, DNS failure, success headers + reader access, content-type/magic/SVG policy,
   redirects, size/chunked limits, timeout, cache hit and error non-caching, allowlist mode,
-  rate limit, method/disabled handling.
+  explicit private-CIDR allowlist (matching/unlisted IPv4, IPv4-mapped IPv6, allowlist-mode
+  requirement), rate limit, method/disabled handling.
 
 **Not exercised in this environment:** real Keycloak E2E (discovery/client/mapper quirks),
 PostgreSQL execution of Alembic (no local PostgreSQL/Docker; the migration is exercised on
@@ -391,8 +403,12 @@ checks remain deployment tasks.
   implemented; third-party-cookie cross-site deployments are not supported. `public-url`
   must include the external prefix (e.g. `/api`); zashd routes stay at the root.
 - **Image proxy:** `public` mode defaults to HTTPS-only; the disk cache is optional and
-  disabled by default in code. The test-only `ImageProxy(allow_private_hosts=True)` constructor
-  argument is not exposed in YAML. Rate limits are in-process (per worker).
+  disabled by default in code. `allowed-private-cidrs` (default empty) is the only
+  configuration-level way to permit destinations that the SSRF checks block; it requires
+  `mode: allowlist`, still requires the host to match `allowed-hosts`, and permits only the
+  listed CIDRs (e.g. `['192.168.16.10/32']` for an internal gateway resolved via split-horizon
+  DNS). The test-only `ImageProxy(allow_private_hosts=True)` constructor argument bypasses all
+  SSRF checks and is not exposed in YAML. Rate limits are in-process (per worker).
 - **Config API:** unknown top-level fields and unknown backend fields are rejected under
   `schemaVersion: 1`. There is no config history/audit table beyond `updated_by`/`updated_at`.
   Active backend passwords are stored in PostgreSQL as part of `backends` (redacted from all

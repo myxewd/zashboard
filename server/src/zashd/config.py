@@ -8,6 +8,7 @@ expanded from environment variables of the form `${NAME}` or
 from __future__ import annotations
 
 import hashlib
+import ipaddress
 import os
 import re
 from pathlib import Path
@@ -527,10 +528,31 @@ class ProxyConfig(ConfigModel):
         return value
 
 
+def _parse_allowed_private_network(value: str) -> ipaddress.IPv4Network | ipaddress.IPv6Network:
+    """Parse one image-proxy.allowed-private-cidrs entry into a canonical network."""
+    raw = value.strip()
+    if not raw or "%" in raw:
+        raise ValueError("image-proxy.allowed-private-cidrs entries must be IP addresses or CIDR networks")
+    try:
+        network = ipaddress.ip_network(raw, strict=False)
+    except ValueError as exc:
+        raise ValueError("image-proxy.allowed-private-cidrs entries must be valid IP addresses or CIDR networks") from exc
+    # Treat IPv4-mapped IPv6 entries (e.g. ::ffff:192.168.16.10/128) as their
+    # IPv4 equivalents so they match unmapped destination addresses.
+    if isinstance(network, ipaddress.IPv6Network) and network.prefixlen >= 96:
+        mapped = network.network_address.ipv4_mapped
+        if mapped is not None:
+            network = ipaddress.IPv4Network((int(mapped), network.prefixlen - 96), strict=False)
+    if network.prefixlen == 0:
+        raise ValueError("image-proxy.allowed-private-cidrs must not contain /0 prefixes")
+    return network
+
+
 class ImageProxyConfig(ConfigModel):
     enabled: bool = True
     mode: Literal["public", "allowlist"] = "public"
     allowed_hosts: list[str] = Field(default_factory=list)
+    allowed_private_cidrs: list[str] = Field(default_factory=list)
     allow_http: bool = False
     allow_svg: bool = False
     max_bytes: int = 5 * 1024 * 1024
@@ -562,6 +584,17 @@ class ImageProxyConfig(ConfigModel):
                 out.append(host)
         return out
 
+    @field_validator("allowed_private_cidrs")
+    @classmethod
+    def _validate_private_cidrs(cls, value: list[str]) -> list[str]:
+        out: list[str] = []
+        for item in value:
+            network = _parse_allowed_private_network(item)
+            normalized = str(network)
+            if normalized not in out:
+                out.append(normalized)
+        return out
+
     @field_validator("max_bytes", "cache_max_bytes", "cache_ttl_seconds", "max_url_length", "max_concurrency")
     @classmethod
     def _positive_int(cls, value: int) -> int:
@@ -587,6 +620,8 @@ class ImageProxyConfig(ConfigModel):
     def _validate_mode(self) -> "ImageProxyConfig":
         if self.mode == "allowlist" and not self.allowed_hosts:
             raise ValueError("image-proxy.mode=allowlist requires non-empty image-proxy.allowed-hosts")
+        if self.allowed_private_cidrs and self.mode != "allowlist":
+            raise ValueError("image-proxy.allowed-private-cidrs requires image-proxy.mode=allowlist")
         return self
 
 

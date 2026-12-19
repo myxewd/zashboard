@@ -69,6 +69,11 @@ image-proxy:
   enabled: true
   mode: 'public' # public | allowlist
   allowed-hosts: [] # e.g. ["*.example.com", "cdn.example.com"]
+  # Explicit opt-in for blocked destination IPs (private/loopback/link-local/metadata/...).
+  # Only valid with mode=allowlist; CIDR strings (bare IP = /32 or /128); /0 is rejected.
+  # Keep empty unless an allowed host resolves to a known internal address, e.g. an
+  # internal image gateway reachable through split-horizon DNS.
+  allowed-private-cidrs: [] # e.g. ["192.168.16.10/32"]
   allow-http: false
   allow-svg: false
   max-bytes: 5242880
