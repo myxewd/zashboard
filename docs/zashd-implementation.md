@@ -7,7 +7,7 @@
 | 范围 | 位置 | 内容 |
 | --- | --- | --- |
 | 后端 | `server/src/zashd/` | FastAPI 服务：配置加载、SQLAlchemy 模型与 Alembic 迁移、Postgres/SQLite 存储、Keycloak OIDC（Authlib，Code + PKCE S256）、会话/CSRF、全局配置 GET/PUT（If-Match、密码只写、角色与 devmode 门禁）、mihomo HTTP/WS 反向代理（服务端注入 token）、图片代理（SSRF/内容/大小/缓存） |
-| 后端交付物 | `server/` | `config.example.yaml`、`Dockerfile`、`docker-entrypoint.sh`、`README.md`、`pyproject.toml`、`migrations/`、`tests/`（含假 Keycloak、假 mihomo、假图片服务） |
+| 后端交付物 | `server/` | `config.example.yaml`、`Dockerfile`、`docker-entrypoint.sh`、`entrypoint.sh`、`requirements.txt`、`README.md`、`pyproject.toml`、`migrations/`、`tests/`（含假 Keycloak、假 mihomo、假图片服务） |
 | 前端运行时 | `src/assembly/runtime/`、`src/app.ts`、`src/main.ts` | `/manifest.json` 解析与 fail-closed、启动前引导、浏览器/URL 双模式存储、独立 zashd 控制面客户端、mihomo 传输重写、会话/角色/能力、自动保存、浏览器同步、账号与只读层 |
 | 前端 UI | `src/views/SetupPage.vue`、`src/components/settings/account/`、`src/components/settings/backend/RemoteBackendManager.vue`、`src/components/common/SyncConfigDialog.vue` 等 | URL 模式初始化、远端后端管理（新增/编辑/删除/切换、token 留空保留/填写替换/清空）、左下角与 DashboardSettings 的“同步配置”、账户设置分类、只读横幅与操作门禁、4 语言文案 |
 | 图片 URL 化 | `src/helper/image-url.ts`、`src/helper/indexeddb.ts`、背景/图标设置 | 背景与自定义图标只接受 http(s) URL；URL 模式下经 zashd `/image` 反代；旧的本地上传图片在浏览器本地继续可读；含旧图片的浏览器配置在同步前被拦截 |
@@ -63,7 +63,7 @@
 
 1. 准备 `server/config.yaml`（从 `server/config.example.yaml` 复制）与 Keycloak；`public-url` 必须等于浏览器可见 API 基地址（如 `https://host/api`），`allowed-origins` 填站点源。
 2. Keycloak：confidential client、标准授权码流程、关闭 Direct Access Grants；Valid Redirect URI 精确匹配 `public-url + /auth/callback`；给客户端的 ID token 增加 Group Membership mapper，claim `groups`、Full group path ON；`allowed-grp`/`readonly-grp` 填完整路径（如 `/evr/zashd-lab`），两列表不相交且至少一个非空。
-3. 初始化数据库：容器默认 `ZASHD_RUN_MIGRATIONS=1` 自动执行；裸机先 `python -m zashd.migrate --config config.yaml`。
+3. 初始化数据库：`entrypoint.sh` 与容器默认 `ZASHD_RUN_MIGRATIONS=1` 自动执行；需要分开跑时设为 `0`，并先 `python -m zashd.migrate --config config.yaml`（裸机入口见 `server/README.md` 的 Entrypoint 一节）。
 4. 站点根目录放 `manifest.json`：`{"truth":"browser"}` 或 `{"truth":"https://host/api"}`；切换后刷新页面（Service Worker 升级后旧版本可能缓存旧 manifest，发版时按 `docs/deployment.md` 处理）。
 5. 图片代理默认只允许公网 HTTPS、拒绝 SVG 和私有地址；如需内网图床/HTTP，请显式配置 `image-proxy.mode=allowlist`、`allowed-hosts`、`allow-http` 等，并理解相应 SSRF 风险。
 6. 备份 `zashd_config`（包含 mihomo token，按密钥管理）与数据库；`devmode` 只影响配置写入，生产建议默认关闭，需要改配置时临时开启。

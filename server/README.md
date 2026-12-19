@@ -27,7 +27,8 @@ Requires Python 3.11+ (tested with 3.12.10). From `server/`:
 ```sh
 python -m venv .venv
 # Windows: .venv\\Scripts\\python.exe   |   POSIX: .venv/bin/python
-.venv/bin/python -m pip install -e ".[test]"
+.venv/bin/python -m pip install -r requirements.txt   # runtime-only, pinned
+# for development / tests instead: .venv/bin/python -m pip install -e ".[test]"
 
 cp config.example.yaml config.yaml
 # edit config.yaml: public-url, allowed-origins, Keycloak issuer/client, group paths, DB
@@ -35,13 +36,40 @@ export ZASHD_DATABASE_URL='postgresql+psycopg://zashd:zashd@localhost:5432/zashd
 export ZASHD_OIDC_CLIENT_SECRET='...'
 # optional: export ZASHD_OIDC_TRANSACTION_SECRET='...'   (empty => derived from client secret)
 
-.venv/bin/python -m zashd.migrate --config config.yaml   # Alembic upgrade head
-.venv/bin/python -m zashd --config config.yaml            # listens on server.listen (default 0.0.0.0:8787)
+./entrypoint.sh                                           # migrate + start on server.listen (default 0.0.0.0:8787)
 ```
 
 Secrets are only injected through environment variables referenced as `${NAME}` (or
 `${NAME:-default}`) in `config.yaml`. Never commit `config.yaml` (it is in
 `server/.gitignore`).
+
+`requirements.txt` pins the runtime versions validated with this code; `pyproject.toml` remains
+the source for package metadata and the `test` extra (`pytest`, `pytest-asyncio`, ...).
+
+### Entrypoint (bare host / process manager)
+
+`server/entrypoint.sh` is the ordinary non-Docker entrypoint; `server/docker-entrypoint.sh` is
+the container wrapper around the same steps. It can be invoked from any directory and switches
+to `server/` first.
+
+- **Interpreter:** `ZASHD_PYTHON` when set, otherwise an active `$VIRTUAL_ENV`, then
+  `server/.venv` (`.venv/bin/python` or `.venv/Scripts/python.exe`), then `python3` / `python`.
+- **Config:** `--config PATH` > `ZASHD_CONFIG` > `server/config.yaml`. Relative paths resolve
+  from `server/`; a missing config file exits with code 2 before touching the database.
+- **Migrations:** runs `python -m zashd.migrate --config "$CONFIG"` unless
+  `ZASHD_RUN_MIGRATIONS=0`, then `exec`s `python -m zashd --config "$CONFIG" "$@"`.
+- **Arguments:** `--host`, `--port` and other `zashd` options are forwarded. A `--config`
+  argument is also used for migrations, so both steps target the same database.
+- **Source tree:** `PYTHONPATH` includes `server/src`, so `pip install -r requirements.txt` is
+  enough; an editable install is optional.
+
+To run migrations separately (multiple replicas, deployment job), set `ZASHD_RUN_MIGRATIONS=0`
+on the servers and run the migration once:
+
+```sh
+.venv/bin/python -m zashd.migrate --config config.yaml
+ZASHD_RUN_MIGRATIONS=0 ./entrypoint.sh
+```
 
 ### Local SQLite (dev / tests)
 
@@ -57,13 +85,14 @@ The OIDC redirect URL must be registered at your IdP. The static frontend is ser
 
 | Variable | Required | Purpose |
 |---|---|---|
-| `ZASHD_CONFIG` | no | path to config.yaml (default `./config.yaml`; Docker: `/app/config.yaml`; `--config` overrides) |
+| `ZASHD_CONFIG` | no | path to config.yaml (default `config.yaml` under `server/` for `entrypoint.sh`; Docker: `/app/config.yaml`; `--config` overrides) |
 | `ZASHD_DATABASE_URL` | yes (via config) | SQLAlchemy URL, e.g. `postgresql+psycopg://user:pass@host:5432/zashd` |
 | `ZASHD_OIDC_CLIENT_SECRET` | yes (via config) | Keycloak confidential client secret |
 | `ZASHD_OIDC_TRANSACTION_SECRET` | no | key for the short-lived signed OIDC transaction cookie; empty/absent derives one from the client secret |
 | `ZASHD_LOG_LEVEL` | no | overrides `logging.level` (`debug`/`info`/`warning`/`error`) |
 | `ZASHD_LOG_FORMAT` | no | overrides `logging.format` (`json`/`text`) |
-| `ZASHD_RUN_MIGRATIONS` | no | Docker entrypoint only; default `1`. Set `0` to run migrations separately |
+| `ZASHD_RUN_MIGRATIONS` | no | `entrypoint.sh` / Docker entrypoint only; default `1`. Set `0` to run migrations separately |
+| `ZASHD_PYTHON` | no | interpreter used by `entrypoint.sh` (default: active virtualenv, `server/.venv`, then `python3`/`python`) |
 
 ## Configuration
 
@@ -258,6 +287,9 @@ repository root:
 - base `python:3.12-slim`, `WORKDIR /app`, non-root user `zashd`, `EXPOSE 8787`;
 - baked: `/app/src`, `/app/migrations`, `/app/alembic.ini`, `/app/pyproject.toml`,
   `/app/README.md`, `/app/config.example.yaml`, `/app/docker-entrypoint.sh`;
+- `entrypoint.sh` and `requirements.txt` are for bare-host / process-manager runs and are not
+  copied into the image; the image keeps `docker-entrypoint.sh` and installs from
+  `pyproject.toml`;
 - runtime config is **not** baked: mount `server/config.yaml` at `/app/config.yaml:ro` or
   set `ZASHD_CONFIG`;
 - entrypoint: if `ZASHD_RUN_MIGRATIONS` != `0` (default `1`), runs
