@@ -71,28 +71,6 @@
         </div>
 
         <div
-          v-if="session"
-          class="flex flex-col gap-2"
-        >
-          <div class="setting-item-label">{{ $t('groups') }}</div>
-          <div class="flex flex-wrap gap-1.5">
-            <span
-              v-for="group in session.user.groups"
-              :key="group"
-              class="badge badge-outline badge-sm max-w-full truncate font-mono"
-            >
-              {{ group }}
-            </span>
-            <span
-              v-if="!session.user.groups.length"
-              class="text-base-content/50 text-xs"
-            >
-              {{ $t('noGroups') }}
-            </span>
-          </div>
-        </div>
-
-        <div
           v-if="readOnlyNotice"
           class="border-warning/40 bg-warning/10 rounded-lg border px-3 py-2 text-xs leading-5"
           data-testid="account-readonly-notice"

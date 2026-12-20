@@ -113,10 +113,6 @@
       v-else-if="form"
       class="flex flex-col gap-3"
     >
-      <p class="text-base-content/60 text-xs leading-5">
-        {{ $t('remoteBackendFormHint') }}
-      </p>
-
       <div class="flex gap-2">
         <div class="flex w-24 flex-none flex-col gap-1">
           <label class="text-xs">{{ $t('protocol') }}</label>
@@ -196,7 +192,6 @@
             data-testid="remote-backend-clear-token"
           />
           <span>{{ $t('remoteBackendClearToken') }}</span>
-          <span class="text-base-content/50">{{ $t('remoteBackendKeepTokenHint') }}</span>
         </label>
         <div
           v-if="!editingBackend && !form.password"
@@ -204,12 +199,6 @@
           data-testid="remote-backend-empty-token-warning"
         >
           {{ $t('remoteBackendNewTokenWarning') }}
-        </div>
-        <div
-          v-if="editingBackend"
-          class="text-base-content/50 text-xs leading-5"
-        >
-          {{ $t('remoteBackendTokenWriteOnlyHint') }}
         </div>
       </div>
 

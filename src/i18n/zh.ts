@@ -730,7 +730,7 @@ const zh: LANG_MESSAGE = {
   remoteBackendWriteFailed: '后端配置更新失败。',
   remoteBackendFormHint:
     '此地址是 zashd 访问 mihomo 的地址；浏览器始终通过 zashd 的 /clash 代理访问 mihomo。URL 模式仅支持 Clash 后端。',
-  remoteBackendHasToken: '已设置 token，留空表示保持不变。',
+  remoteBackendHasToken: '已设置 token',
   remoteBackendChangeToken: '新 token（可选）',
   remoteBackendKeepTokenPlaceholder: '留空以保留当前 token',
   remoteBackendClearToken: '清除 token',
